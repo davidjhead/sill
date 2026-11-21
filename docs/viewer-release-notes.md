@@ -103,7 +103,7 @@ One window for everything the other Mac offers, opened on connecting and by Sill
 
 ### Using the other Mac
 - Each window of the other Mac is a window here, with a **toolbar** across its top: this Mac's close,
-  minimise and full screen, its title, and at the right **⌘ keys**, **Gestures** (a Desktop's: Mission
+  minimise and full screen, its title, and at the right **⌘ keys**, **Keep Shape** (a Desktop's), **Gestures** (a Desktop's: Mission
   Control, App Exposé, Spaces, Show Desktop), **Quality** (quality, resolution, frame rate), **Refresh**
   (where the other Mac has hidden displays) and the **launcher**. In full screen it hides with the menu
   bar.
@@ -122,8 +122,8 @@ One window for everything the other Mac offers, opened on connecting and by Sill
   every open window. ⌃⌥⌘⎋ always gives the keyboard back. Needs Accessibility on this Mac. Resizing a window here resizes it on the other Mac (needs Accessibility there).
 - **A Desktop window's size**: the window adapts to the other Mac's Desktop, whose resolution stays as
   it is. A new Desktop window opens at **Actual Size** (one of the other Mac's points is one of yours)
-  when that fits this screen, else fitted to it. With **Keep Desktop shape** on (the default; in the
-  launcher's settings and the menu bar menu) a Desktop window keeps the other Mac's proportions as you
+  when that fits this screen, else fitted to it. With **Keep Desktop shape** on (the default; a button
+  in a Desktop window's toolbar, the launcher's settings and the menu bar menu) a Desktop window keeps the other Mac's proportions as you
   resize it, so there are no black bars; off, it takes any size and the picture is fitted with bars.
   **Actual Size** and **Fit to Screen** are in a Desktop window's Quality menu and the Sill Viewer menu
   (⌘0 and ⌥⌘0 there, once ⌃⌥⌘⎋ has given the keyboard back); the green button and a double-click on the

@@ -84,7 +84,7 @@ struct LauncherActions {
 ///
 /// The sidebar hides and comes back with the button beside the title or Control-Command-S, remembered
 /// for every launcher; while it is hidden the Desktops join the open windows and the settings sit in a
-/// capsule at the top right. The window's own title bar is see-through, its buttons over the sidebar.
+/// capsule at the top right. The window's own title bar is see-through; the sidebar starts under its buttons.
 struct LauncherView: View, Equatable {
     /// The page, its status line aside: that changes with the frame rate most seconds, and is drawn by
     /// its own view from `liveStatus`, so a second's statistics redraw that line and nothing else.
@@ -117,13 +117,14 @@ struct LauncherView: View, Equatable {
         HStack(spacing: 10) {
             if !sidebarHidden {
                 sidebar(model)
+                    .padding(.top, 26)   // its top edge under the window's buttons, not around them
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
             content(model)
         }
-        .padding(6)   // close enough to the window's corner that its buttons sit inside the sidebar's
+        .padding(6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .ignoresSafeArea()   // under the see-through title bar: its buttons sit over the sidebar
+        .ignoresSafeArea()   // under the see-through title bar: its buttons sit above the sidebar
         .background(Backdrop())
         .foregroundStyle(theme.ink)
         .environment(\.colorScheme, theme.scheme)
@@ -143,7 +144,7 @@ struct LauncherView: View, Equatable {
 
     private func sidebar(_ model: LauncherModel) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            macHeader.padding(.top, 32).padding(.bottom, 12)
+            macHeader.padding(.top, 6).padding(.bottom, 12)
             paneRow(.home, "Home", "house")
             paneRow(.favourites, "Favourites", "star")
             paneRow(.apps, "All Apps", "square.grid.2x2")

@@ -18,8 +18,16 @@ expect streamWindows.0.frameSize == 1512x948
 expect streamWindows.0.points == 1512x948
 expect streamWindows.0.keptShape == true
 expect streamWindows.0.actualSize == true
+expect streamWindows.0.toolbar contains sill.shape
+expect streamWindows.0.shapeButton == true
+toolbar shape
+expect keepDesktopShape == false
+expect streamWindows.0.shapeButton == false
+toolbar shape
+expect streamWindows.0.shapeButton == true
 view keep off
 expect keepDesktopShape == false
+expect streamWindows.0.shapeButton == false
 view size 900 400
 expect streamWindows.0.content == 900x400
 expect streamWindows.0.keptShape == false

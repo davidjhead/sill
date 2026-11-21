@@ -10,6 +10,8 @@ import StreamProtocol
 ///   is there only while this window's picture has the keyboard, and every held key is let go when it
 ///   loses it). Lit, with "Keys to <Mac>", while on. A new window starts as the launcher's Capture
 ///   shortcuts switch says, and that switch sets every open window.
+/// - Keep Shape (a Desktop only): Keep the Desktop's Shape (DesktopSizing), the launcher's setting, for
+///   every Desktop window, lit while on (David, 2026-11-21: "so it can be toggled without going back").
 /// - Gestures (a Desktop only): Mission Control, App Exposé, Spaces, Show Desktop, as the menu bar menu.
 /// - Quality: the quality, resolution and frame rate (the other Mac's, for every device), and on a
 ///   Desktop, the window's size (DesktopSizing: Actual Size, Fit to Screen, Keep the Desktop's Shape).
@@ -25,6 +27,7 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     var onRefresh: (() -> Void)?
     var onLauncher: (() -> Void)?
     private let keysButton = NSButton()
+    private let shapeButton = NSButton()
     private let qualityMenu = NSMenu()
     private let gestureMenu = NSMenu()
     private weak var refreshItem: NSToolbarItem?
@@ -34,6 +37,7 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
 
     static let keys = NSToolbarItem.Identifier("sill.keys")
     static let gestures = NSToolbarItem.Identifier("sill.gestures")
+    static let shape = NSToolbarItem.Identifier("sill.shape")
     static let quality = NSToolbarItem.Identifier("sill.quality")
     static let refresh = NSToolbarItem.Identifier("sill.refresh")
     static let launcher = NSToolbarItem.Identifier("sill.launcher")
@@ -51,6 +55,12 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         keysButton.target = self
         keysButton.action = #selector(keysPressed)
         keysButton.setAccessibilityLabel("Command Keys to the Other Mac")
+        shapeButton.bezelStyle = .toolbar
+        shapeButton.setButtonType(.pushOnPushOff)
+        shapeButton.image = NSImage(systemSymbolName: "aspectratio", accessibilityDescription: DesktopShapeItem.title)
+        shapeButton.target = self
+        shapeButton.action = #selector(shapePressed)
+        shapeButton.setAccessibilityLabel(DesktopShapeItem.title)
         qualityMenu.delegate = self
         warningMenu.delegate = self
         gestureMenu.delegate = self
@@ -61,11 +71,12 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         window.toolbar = toolbar
         window.toolbarStyle = .unifiedCompact
         NotificationCenter.default.addObserver(self, selector: #selector(update), name: SystemKeyTap.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(update), name: DesktopSizing.changed, object: nil)
         update()
     }
 
     var items: [NSToolbarItem.Identifier] {
-        [.flexibleSpace, Self.keys] + (desktop ? [Self.gestures] : []) + [Self.quality, Self.refresh, Self.launcher]
+        [.flexibleSpace, Self.keys] + (desktop ? [Self.shape, Self.gestures] : []) + [Self.quality, Self.refresh, Self.launcher]
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { items }
@@ -78,6 +89,11 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
             let item = NSToolbarItem(itemIdentifier: id)
             item.view = keysButton
             item.label = "Command Keys"
+            return item
+        case Self.shape:
+            let item = NSToolbarItem(itemIdentifier: id)
+            item.view = shapeButton
+            item.label = "Keep Shape"
             return item
         case Self.gestures:
             return menuItem(id, "rectangle.3.group", "Mission Control and Gestures", gestureMenu)
@@ -141,9 +157,17 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         keysButton.toolTip = on
             ? "⌘Tab, ⌘Space and the other shortcuts go to \(client.macName) while this window has the keyboard. Click to keep them on this Mac."
             : "Send ⌘Tab, ⌘Space and the other shortcuts macOS keeps to \(client.macName) while this window has the keyboard"
+        let shape = DesktopSizing.keepsShape
+        shapeButton.state = shape ? .on : .off
+        shapeButton.contentTintColor = shape ? .controlAccentColor : nil
+        shapeButton.toolTip = shape
+            ? "Keep Desktop shape is on: Desktop windows keep \(client.macName)’s proportions as you resize them, with no black bars. Click to resize freely."
+            : "Keep Desktop shape is off: Desktop windows resize freely, with black bars. Click to keep \(client.macName)’s proportions."
         showRefresh()
         showWarning()
     }
+
+    @objc private func shapePressed() { DesktopSizing.keepsShape.toggle() }
 
     /// The link warning's item, there only while the other Mac says the link is behind.
     private func showWarning() {
@@ -179,9 +203,11 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     #if DEBUG
     /// The harness: the ⌘ button's title, and a button pressed by name (keys, launcher, refresh).
     var keysTitleForTest: String { keysButton.title }
+    var shapeOnForTest: Bool { shapeButton.state == .on }
     func pressForTest(_ name: String) -> Bool {
         switch name {
         case "keys": toggleKeys()
+        case "shape": shapePressed()
         case "launcher": onLauncher?()
         case "refresh": onRefresh?()
         default: return false

@@ -29,7 +29,7 @@ import StreamProtocol
 ///                         | desktopshape (a Desktop window has its stream's frame)
 ///                         (its Resolution) (default 10 s)
 ///   dockicon <path>       the Desktop's Dock icon as a PNG
-///   toolbar keys|launcher|refresh [window]   a stream window's toolbar button
+///   toolbar keys|shape|launcher|refresh [window]   a stream window's toolbar button
 ///   capture on|off        the launcher's Capture shortcuts switch, for every window
 ///   view actual|fit|zoom [window]   a Desktop window's Actual Size, Fit to Screen, or the green button
 ///   view keep on|off      Keep the Desktop's Shape (every Desktop window follows)
@@ -326,6 +326,7 @@ enum AgentHarness {
                 info["keys"] = w.capturesShortcuts
                 info["toast"] = app.windows.linkToast.map { $0.superview === w.container } ?? false
                 info["keysTitle"] = w.toolbarController?.keysTitleForTest ?? ""
+                info["shapeButton"] = w.toolbarController?.shapeOnForTest ?? false
                 info["toolbar"] = w.toolbar?.items.map(\.itemIdentifier.rawValue) ?? []
                 info["desktop"] = w.isDesktop
                 let content = w.contentLayoutRect.size
