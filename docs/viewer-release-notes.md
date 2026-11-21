@@ -105,8 +105,8 @@ One window for everything the other Mac offers, opened on connecting and by Sill
 - Each window of the other Mac is a window here, with a **toolbar** across its top: this Mac's close,
   minimise and full screen, its title, and at the right **⌘ keys**, **Keep Shape** (a Desktop's), **Gestures** (a Desktop's: Mission
   Control, App Exposé, Spaces, Show Desktop), **Quality** (quality, resolution, frame rate), **Refresh**
-  (where the other Mac has hidden displays) and the **launcher**. In full screen it hides with the menu
-  bar.
+  (where the other Mac has hidden displays) and the **launcher**. ⌘ keys and Keep Shape light up in your
+  Mac's accent colour while on. In full screen it hides with the menu bar.
 - **When the link can't keep up**: if the other Mac says the network can't carry the chosen quality
   (it holds frames back, so the picture falls seconds behind and opening apps waits too), the launcher
   shows **Pictures are falling behind** with the quality it recommends one click away ("Use Low"),

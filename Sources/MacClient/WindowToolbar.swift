@@ -26,8 +26,8 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     private let desktop: Bool
     var onRefresh: (() -> Void)?
     var onLauncher: (() -> Void)?
-    private let keysButton = NSButton()
-    private let shapeButton = NSButton()
+    private let keysButton = ToggleToolbarButton()
+    private let shapeButton = ToggleToolbarButton()
     private let qualityMenu = NSMenu()
     private let gestureMenu = NSMenu()
     private weak var refreshItem: NSToolbarItem?
@@ -48,15 +48,10 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         self.client = client
         self.desktop = desktop
         super.init()
-        keysButton.bezelStyle = .toolbar
-        keysButton.setButtonType(.pushOnPushOff)
         keysButton.image = NSImage(systemSymbolName: "command", accessibilityDescription: "Command Keys to the Other Mac")
-        keysButton.imagePosition = .imageLeading
         keysButton.target = self
         keysButton.action = #selector(keysPressed)
         keysButton.setAccessibilityLabel("Command Keys to the Other Mac")
-        shapeButton.bezelStyle = .toolbar
-        shapeButton.setButtonType(.pushOnPushOff)
         shapeButton.image = NSImage(systemSymbolName: "aspectratio", accessibilityDescription: DesktopShapeItem.title)
         shapeButton.target = self
         shapeButton.action = #selector(shapePressed)
@@ -87,12 +82,12 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         switch id {
         case Self.keys:
             let item = NSToolbarItem(itemIdentifier: id)
-            item.view = keysButton
+            item.view = keysButton.holder
             item.label = "Command Keys"
             return item
         case Self.shape:
             let item = NSToolbarItem(itemIdentifier: id)
-            item.view = shapeButton
+            item.view = shapeButton.holder
             item.label = "Keep Shape"
             return item
         case Self.gestures:
@@ -152,14 +147,12 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         guard let window else { return }
         let on = window.capturesShortcuts
         keysButton.state = on ? .on : .off
-        keysButton.contentTintColor = on ? .controlAccentColor : nil
         keysButton.title = on ? "Keys to \(client.macName)" : ""
         keysButton.toolTip = on
             ? "⌘Tab, ⌘Space and the other shortcuts go to \(client.macName) while this window has the keyboard. Click to keep them on this Mac."
             : "Send ⌘Tab, ⌘Space and the other shortcuts macOS keeps to \(client.macName) while this window has the keyboard"
         let shape = DesktopSizing.keepsShape
         shapeButton.state = shape ? .on : .off
-        shapeButton.contentTintColor = shape ? .controlAccentColor : nil
         shapeButton.toolTip = shape
             ? "Keep Desktop shape is on: Desktop windows keep \(client.macName)’s proportions as you resize them, with no black bars. Click to resize freely."
             : "Keep Desktop shape is off: Desktop windows resize freely, with black bars. Click to keep \(client.macName)’s proportions."
@@ -275,6 +268,71 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
                 item.keyEquivalent = ""   // shown in the app menu; here a click
                 menu.addItem(item)
             }
+        }
+    }
+}
+
+/// A toolbar button that is on or off (⌘ keys, Keep Shape). While on: a pale fill and an edge in this
+/// Mac's accent colour, its symbol and label in the accent colour (David chose option A of four,
+/// 2026-11-21: "The buttons on the toolbar … should highlight when they are on"); off: a plain symbol.
+/// The fill is the layer's own, so it stays lit in a window in the background, where AppKit greys a
+/// tinted symbol in a bordered toolbar button. It follows light and dark and an accent colour change.
+final class ToggleToolbarButton: NSButton {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setButtonType(.pushOnPushOff)
+        title = ""
+        isBordered = false
+        imagePosition = .imageLeading
+        imageHugsTitle = true
+        font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+        wantsLayer = true
+        layer?.cornerRadius = 6
+        layer?.borderWidth = 1
+        NotificationCenter.default.addObserver(self, selector: #selector(colorsChanged),
+                                               name: NSColor.systemColorsDidChangeNotification, object: nil)
+        paint()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var state: NSControl.StateValue { didSet { paint() } }
+    override var title: String { didSet { invalidateIntrinsicContentSize(); holder.needsLayout = true } }
+
+    /// The toolbar item's view: this button with 3 points either side, so two lit buttons side by side
+    /// have a gap between their fills; its width follows the label's (Auto Layout).
+    private(set) lazy var holder: NSView = {
+        let v = NSView()
+        translatesAutoresizingMaskIntoConstraints = false
+        v.addSubview(self)
+        NSLayoutConstraint.activate([
+            leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 3),
+            trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -3),
+            centerYAnchor.constraint(equalTo: v.centerYAnchor),
+            v.heightAnchor.constraint(equalToConstant: 28),
+        ])
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        return v
+    }()
+
+    /// Room around the symbol (and the label while there is one) for the fill.
+    override var intrinsicContentSize: NSSize {
+        let s = super.intrinsicContentSize
+        return NSSize(width: s.width + (title.isEmpty ? 14 : 18), height: max(s.height + 8, 26))
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        paint()
+    }
+
+    @objc private func colorsChanged() { paint() }
+
+    private func paint() {
+        let on = state == .on
+        contentTintColor = on ? .controlAccentColor : .secondaryLabelColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = on ? NSColor.controlAccentColor.withAlphaComponent(0.16).cgColor : NSColor.clear.cgColor
+            layer?.borderColor = on ? NSColor.controlAccentColor.withAlphaComponent(0.45).cgColor : NSColor.clear.cgColor
         }
     }
 }
