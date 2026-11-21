@@ -19,6 +19,7 @@ import StreamProtocol
 /// - Launcher.
 /// And at the left of them, only while the other Mac says the link can't carry the quality (LinkWarning),
 /// an orange warning whose menu says so and offers the quality it recommends.
+/// Resting the pointer on any of them shows its tooltip card (ToolbarTip, `tip(_:)`).
 /// Main thread.
 final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     private weak var window: StreamWindow?
@@ -26,8 +27,15 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     private let desktop: Bool
     var onRefresh: (() -> Void)?
     var onLauncher: (() -> Void)?
-    private let keysButton = ToggleToolbarButton()
-    private let shapeButton = ToggleToolbarButton()
+    // Every button is a view of Sill Viewer's own (ToolbarButton), so each can show its tooltip card
+    // (ToolbarTip) and look the same, lit or not.
+    private let keysButton = ToolbarButton(.toggle, symbol: "command", label: "Command Keys to the Other Mac")
+    private let shapeButton = ToolbarButton(.toggle, symbol: "aspectratio", label: DesktopShapeItem.title)
+    private let gestureButton = ToolbarButton(.push, symbol: "rectangle.3.group", label: "Mission Control and Gestures")
+    private let qualityButton = ToolbarButton(.push, symbol: "chart.bar", label: "Quality")
+    private let refreshButton = ToolbarButton(.push, symbol: "arrow.clockwise", label: "Refresh Picture")
+    private let launcherButton = ToolbarButton(.push, symbol: "square.grid.3x3", label: "Show All Apps and Windows")
+    private let warningButton = ToolbarButton(.push, symbol: "exclamationmark.triangle.fill", label: "The link can't keep up")
     private let qualityMenu = NSMenu()
     private let gestureMenu = NSMenu()
     private weak var refreshItem: NSToolbarItem?
@@ -48,14 +56,19 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         self.client = client
         self.desktop = desktop
         super.init()
-        keysButton.image = NSImage(systemSymbolName: "command", accessibilityDescription: "Command Keys to the Other Mac")
-        keysButton.target = self
-        keysButton.action = #selector(keysPressed)
-        keysButton.setAccessibilityLabel("Command Keys to the Other Mac")
-        shapeButton.image = NSImage(systemSymbolName: "aspectratio", accessibilityDescription: DesktopShapeItem.title)
-        shapeButton.target = self
-        shapeButton.action = #selector(shapePressed)
-        shapeButton.setAccessibilityLabel(DesktopShapeItem.title)
+        keysButton.onPress = { [weak self] in self?.toggleKeys() }
+        shapeButton.onPress = { DesktopSizing.keepsShape.toggle() }
+        refreshButton.onPress = { [weak self] in self?.onRefresh?() }
+        launcherButton.onPress = { [weak self] in self?.onLauncher?() }
+        gestureButton.dropMenu = gestureMenu
+        qualityButton.dropMenu = qualityMenu
+        warningButton.dropMenu = warningMenu
+        warningButton.image = warningButton.image?.withSymbolConfiguration(.init(paletteColors: [.white, .systemOrange]))
+        warningButton.keepsSymbolColours = true
+        for (button, id) in [(keysButton, "keys"), (shapeButton, "shape"), (gestureButton, "gestures"), (qualityButton, "quality"),
+                             (refreshButton, "refresh"), (launcherButton, "launcher"), (warningButton, "warning")] {
+            button.tip = { [weak self] in self?.tip(id) }
+        }
         qualityMenu.delegate = self
         warningMenu.delegate = self
         gestureMenu.delegate = self
@@ -79,88 +92,42 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
                  willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        let (button, label): (ToolbarButton, String)
         switch id {
-        case Self.keys:
-            let item = NSToolbarItem(itemIdentifier: id)
-            item.view = keysButton.holder
-            item.label = "Command Keys"
-            return item
-        case Self.shape:
-            let item = NSToolbarItem(itemIdentifier: id)
-            item.view = shapeButton.holder
-            item.label = "Keep Shape"
-            return item
-        case Self.gestures:
-            return menuItem(id, "rectangle.3.group", "Mission Control and Gestures", gestureMenu)
-        case Self.quality:
-            return menuItem(id, "chart.bar", "Quality", qualityMenu)
-        case Self.refresh:
-            let item = button(id, "arrow.clockwise", "Refresh Picture", #selector(refreshPressed))
-            item.toolTip = "Refresh the picture: the other Mac makes Sill's hidden displays again (for a picture that stays black or wrong)."
+        case Self.keys: (button, label) = (keysButton, "Command Keys")
+        case Self.shape: (button, label) = (shapeButton, "Keep Shape")
+        case Self.gestures: (button, label) = (gestureButton, "Gestures")
+        case Self.quality: (button, label) = (qualityButton, "Quality")
+        case Self.refresh: (button, label) = (refreshButton, "Refresh")
+        case Self.launcher: (button, label) = (launcherButton, "Launcher")
+        case Self.linkWarning: (button, label) = (warningButton, "Link Warning")
+        default: return nil
+        }
+        let item = NSToolbarItem(itemIdentifier: id)
+        item.view = button.holder
+        item.label = label
+        if id == Self.refresh {
             refreshItem = item
             showRefresh()
-            return item
-        case Self.linkWarning:
-            let item = NSMenuToolbarItem(itemIdentifier: id)
-            let config = NSImage.SymbolConfiguration(paletteColors: [.white, .systemOrange])
-            item.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: "The link can't keep up")?
-                .withSymbolConfiguration(config)
-            item.label = "Link Warning"
-            item.toolTip = warning?.text
-            item.showsIndicator = false
-            item.menu = warningMenu
-            return item
-        case Self.launcher:
-            let item = button(id, "square.grid.3x3", "Show All Apps and Windows", #selector(launcherPressed))
-            item.toolTip = "The launcher: every app, window and Desktop of the other Mac"
-            return item
-        default:
-            return nil
         }
-    }
-
-    private func button(_ id: NSToolbarItem.Identifier, _ symbol: String, _ label: String, _ action: Selector) -> NSToolbarItem {
-        let item = NSToolbarItem(itemIdentifier: id)
-        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
-        item.label = label
-        item.toolTip = label
-        item.isBordered = true
-        item.target = self
-        item.action = action
-        return item
-    }
-
-    private func menuItem(_ id: NSToolbarItem.Identifier, _ symbol: String, _ label: String, _ menu: NSMenu) -> NSToolbarItem {
-        let item = NSMenuToolbarItem(itemIdentifier: id)
-        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
-        item.label = label
-        item.toolTip = label
-        item.showsIndicator = false
-        item.menu = menu
         return item
     }
 
     // MARK: State
 
-    /// The ⌘ button's look and the refresh button's presence, as they are now.
+    /// The ⌘ and Keep Shape buttons' state, and the refresh and warning buttons' presence, as they are now.
     @objc func update() {
         guard let window else { return }
         let on = window.capturesShortcuts
         keysButton.state = on ? .on : .off
         keysButton.title = on ? "Keys to \(client.macName)" : ""
-        keysButton.toolTip = on
-            ? "⌘Tab, ⌘Space and the other shortcuts go to \(client.macName) while this window has the keyboard. Click to keep them on this Mac."
-            : "Send ⌘Tab, ⌘Space and the other shortcuts macOS keeps to \(client.macName) while this window has the keyboard"
-        let shape = DesktopSizing.keepsShape
-        shapeButton.state = shape ? .on : .off
-        shapeButton.toolTip = shape
-            ? "Keep Desktop shape is on: Desktop windows keep \(client.macName)’s proportions as you resize them, with no black bars. Click to resize freely."
-            : "Keep Desktop shape is off: Desktop windows resize freely, with black bars. Click to keep \(client.macName)’s proportions."
+        shapeButton.state = DesktopSizing.keepsShape ? .on : .off
+        for button in [keysButton, shapeButton, gestureButton, qualityButton, refreshButton, launcherButton, warningButton] {
+            button.setAccessibilityHelp(button.tip?().map { $0.text })   // VoiceOver reads the card's sentence
+        }
         showRefresh()
         showWarning()
     }
-
-    @objc private func shapePressed() { DesktopSizing.keepsShape.toggle() }
 
     /// The link warning's item, there only while the other Mac says the link is behind.
     private func showWarning() {
@@ -173,7 +140,6 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         } else if now == nil, let index {
             toolbar.removeItem(at: index)
         }
-        toolbar.items.first { $0.itemIdentifier == Self.linkWarning }?.toolTip = now?.text
     }
 
     /// The refresh button only where the other Mac has hidden displays (greyed out before macOS 15).
@@ -181,8 +147,6 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         guard let refreshItem else { return }
         if #available(macOS 15, *) { refreshItem.isHidden = !client.hostRebuildDesk } else { refreshItem.isEnabled = client.hostRebuildDesk }
     }
-
-    @objc private func keysPressed() { toggleKeys() }
 
     /// The ⌘ button: this window's capture on or off (Accessibility asked for the first time it is on).
     func toggleKeys() {
@@ -193,24 +157,79 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         update()
     }
 
+    // MARK: Tooltips
+
+    /// Each button's tooltip card (ToolbarTip): what it does, its state now, and what a click does.
+    func tip(_ id: String) -> ToolbarTipContent? {
+        let mac = client.macName.isEmpty ? "the other Mac" : client.macName
+        switch id {
+        case "keys":
+            let on = window?.capturesShortcuts ?? false
+            return ToolbarTipContent(symbol: "command", title: "Command keys",
+                text: on ? "⌘Tab, ⌘Space and the other shortcuts macOS keeps go to \(mac) while this window has the keyboard. They come back to this Mac when you click away."
+                         : "Send ⌘Tab, ⌘Space and the other shortcuts macOS keeps to \(mac) while this window has the keyboard.",
+                chip: on ? "On" : "Off", chipStyle: on ? .on : .off,
+                hint: on ? "Click to keep them on this Mac" : "Click to send them")
+        case "shape":
+            let on = DesktopSizing.keepsShape
+            return ToolbarTipContent(symbol: "aspectratio", title: "Keep Desktop shape",
+                text: on ? "Resizing this window keeps \(mac)’s proportions, so there are no black bars."
+                         : "This window resizes freely, and the picture fits inside it with black bars.",
+                chip: on ? "On" : "Off", chipStyle: on ? .on : .off,
+                hint: on ? "Click to resize freely" : "Click to keep the proportions")
+        case "gestures":
+            return ToolbarTipContent(symbol: "rectangle.3.group", title: "Mission Control and gestures",
+                text: "Mission Control, App Exposé, Spaces and Show Desktop on \(mac), as a trackpad gesture there would.",
+                hint: "Click for the list")
+        case "quality":
+            var chip: String?
+            if let s = client.settings.displayed {
+                let name = QualityPreset(rawValue: s.bitrate)?.name ?? "\(s.bitrate / 1_000_000) Mbps"
+                chip = "\(name) · \(LauncherView.scaleName(s.captureScale)) · \(s.maxFPS) fps"
+            }
+            return ToolbarTipContent(symbol: "chart.bar", title: "Quality",
+                text: "The picture’s quality, resolution and frame rate, set on \(mac) for every device it streams to"
+                    + (desktop ? ", and this window’s size." : "."),
+                chip: chip, chipStyle: .info, hint: "Click to change")
+        case "refresh":
+            return ToolbarTipContent(symbol: "arrow.clockwise", title: "Refresh picture",
+                text: "\(mac) makes Sill’s hidden displays again. Use it when a picture stays black or looks wrong.")
+        case "launcher":
+            return ToolbarTipContent(symbol: "square.grid.3x3", title: "Show all apps and windows",
+                text: "Open the launcher: every app, window and Desktop on \(mac).")
+        case "warning":
+            guard let warning else { return nil }
+            return ToolbarTipContent(symbol: "exclamationmark.triangle.fill", title: "The link can’t keep up",
+                text: warning.text, chip: "Behind", chipStyle: .warning,
+                hint: warning.button.map { "Click to \($0.title.prefix(1).lowercased() + $0.title.dropFirst())" },
+                warns: true)
+        default:
+            return nil
+        }
+    }
+
     #if DEBUG
-    /// The harness: the ⌘ button's title, and a button pressed by name (keys, launcher, refresh).
+    /// The harness: the ⌘ button's title, a button pressed by name, and a button's tooltip shown at once.
     var keysTitleForTest: String { keysButton.title }
     var shapeOnForTest: Bool { shapeButton.state == .on }
     func pressForTest(_ name: String) -> Bool {
         switch name {
         case "keys": toggleKeys()
-        case "shape": shapePressed()
+        case "shape": DesktopSizing.keepsShape.toggle()
         case "launcher": onLauncher?()
         case "refresh": onRefresh?()
         default: return false
         }
         return true
     }
+    func showTipForTest(_ id: String) -> Bool {
+        let buttons = ["keys": keysButton, "shape": shapeButton, "gestures": gestureButton, "quality": qualityButton,
+                       "refresh": refreshButton, "launcher": launcherButton, "warning": warningButton]
+        guard let button = buttons[id], button.window != nil, let content = tip(id) else { return false }
+        ToolbarTip.shared.show(content, under: button)
+        return true
+    }
     #endif
-
-    @objc private func refreshPressed() { onRefresh?() }
-    @objc private func launcherPressed() { onLauncher?() }
 
     // MARK: Menus
 
@@ -272,23 +291,44 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     }
 }
 
-/// A toolbar button that is on or off (⌘ keys, Keep Shape). While on: a pale fill and an edge in this
-/// Mac's accent colour, its symbol and label in the accent colour (David chose option A of four,
-/// 2026-11-21: "The buttons on the toolbar … should highlight when they are on"); off: a plain symbol.
-/// The fill is the layer's own, so it stays lit in a window in the background, where AppKit greys a
-/// tinted symbol in a bordered toolbar button. It follows light and dark and an accent colour change.
-final class ToggleToolbarButton: NSButton {
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        setButtonType(.pushOnPushOff)
+/// A toolbar button: Sill Viewer's own, so it can show its tooltip card (ToolbarTip) and look the same
+/// lit or not. Three kinds: on or off (⌘ keys, Keep Shape), a press (Refresh, the launcher), or a press
+/// that drops a menu (Gestures, Quality, the link warning).
+/// - Lit while on: a pale fill and an edge in this Mac's accent colour, its symbol and label in the accent
+///   colour (David chose option A of four, 2026-11-21); drawn by its layer, so it stays lit in a window in
+///   the background, and it follows light and dark and an accent colour change.
+/// - Under the pointer, or pressed: a faint fill, as AppKit's own toolbar buttons have.
+/// - Icon only: a 34 × 26 pill with its symbol centred at the toolbar's size (15 points); with a label
+///   (⌘ keys' "Keys to <Mac>"), 9 points either side.
+final class ToolbarButton: NSButton {
+    enum Kind { case toggle, push }
+    let kind: Kind
+    /// What a press does (a toggle's state is flipped by its owner, from the state it reads).
+    var onPress: (() -> Void)?
+    /// The menu a press drops instead.
+    var dropMenu: NSMenu?
+    /// What resting the pointer on it shows.
+    var tip: (() -> ToolbarTipContent?)?
+    /// The symbol keeps its own colours (the link warning's orange triangle).
+    var keepsSymbolColours = false { didSet { paint() } }
+    private var hovered = false
+
+    init(_ kind: Kind, symbol: String, label: String) {
+        self.kind = kind
+        super.init(frame: .zero)
+        setButtonType(kind == .toggle ? .pushOnPushOff : .momentaryPushIn)
         title = ""
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        setAccessibilityLabel(label)
         isBordered = false
         imagePosition = .imageOnly
         imageHugsTitle = true
         imageScaling = .scaleNone
-        // The size AppKit draws the toolbar's other symbols at, so a lit symbol is not a smaller one.
+        // The size AppKit draws toolbar symbols at.
         symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
         font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+        target = self
+        action = #selector(pressed)
         wantsLayer = true
         layer?.cornerRadius = 6
         layer?.borderWidth = 1
@@ -298,7 +338,24 @@ final class ToggleToolbarButton: NSButton {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    @objc private func pressed() {
+        ToolbarTip.shared.hide()
+        if let dropMenu {
+            dropMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: isFlipped ? bounds.height + 4 : -4), in: self)
+            hovered = false
+            paint()
+        } else {
+            onPress?()
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        ToolbarTip.shared.hide()
+        super.mouseDown(with: event)
+    }
+
     override var state: NSControl.StateValue { didSet { paint() } }
+    override var isHighlighted: Bool { didSet { paint() } }
     /// No label: the symbol alone, centred in the fill (a leading image left room for a label, off centre).
     override var title: String {
         didSet {
@@ -317,17 +374,15 @@ final class ToggleToolbarButton: NSButton {
             leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 3),
             trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -3),
             centerYAnchor.constraint(equalTo: v.centerYAnchor),
-            heightAnchor.constraint(equalToConstant: 26),   // every lit pill the same height, label or not
+            heightAnchor.constraint(equalToConstant: 26),   // every pill the same height, label or not
             v.heightAnchor.constraint(equalToConstant: 28),
         ])
         setContentCompressionResistancePriority(.required, for: .horizontal)
         return v
     }()
 
-    /// Room around the symbol (and the label while there is one) for the fill.
     override var intrinsicContentSize: NSSize {
         let s = super.intrinsicContentSize
-        // Icon only: a fixed 34 × 26 pill with the symbol in its middle; with a label, 9 points each side.
         if title.isEmpty { return NSSize(width: 34, height: 26) }
         return NSSize(width: s.width + 18, height: 26)
     }
@@ -335,6 +390,23 @@ final class ToggleToolbarButton: NSButton {
     /// Auto Layout sizes the frame itself: an image-only button's own alignment insets made its frame,
     /// and so its fill, 5 points taller than the labelled one's.
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
+
+    // The pointer resting on it: the faint fill, and its tooltip card after a moment.
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+    override func mouseEntered(with event: NSEvent) {
+        hovered = true
+        paint()
+        if let tip { ToolbarTip.shared.hover(self, tip) }
+    }
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        paint()
+        ToolbarTip.shared.leave(self)
+    }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -344,10 +416,15 @@ final class ToggleToolbarButton: NSButton {
     @objc private func colorsChanged() { paint() }
 
     private func paint() {
-        let on = state == .on
-        contentTintColor = on ? .controlAccentColor : .secondaryLabelColor
+        let on = kind == .toggle && state == .on
+        if !keepsSymbolColours { contentTintColor = on ? .controlAccentColor : .secondaryLabelColor }
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = on ? NSColor.controlAccentColor.withAlphaComponent(0.16).cgColor : NSColor.clear.cgColor
+            let fill: NSColor
+            if on { fill = NSColor.controlAccentColor.withAlphaComponent(isHighlighted ? 0.26 : 0.16) }
+            else if isHighlighted { fill = NSColor.labelColor.withAlphaComponent(0.14) }
+            else if hovered { fill = NSColor.labelColor.withAlphaComponent(0.07) }
+            else { fill = .clear }
+            layer?.backgroundColor = fill.cgColor
             layer?.borderColor = on ? NSColor.controlAccentColor.withAlphaComponent(0.45).cgColor : NSColor.clear.cgColor
         }
     }

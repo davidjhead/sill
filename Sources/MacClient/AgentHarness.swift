@@ -31,6 +31,7 @@ import StreamProtocol
 ///   dockicon <path>       the Desktop's Dock icon as a PNG
 ///   toolbar keys|shape|launcher|refresh [window]   a stream window's toolbar button
 ///   capture on|off        the launcher's Capture shortcuts switch, for every window
+///   tip keys|shape|gestures|quality|refresh|launcher|warning|hide [window]   a toolbar button's tooltip card
 ///   view actual|fit|zoom [window]   a Desktop window's Actual Size, Fit to Screen, or the green button
 ///   view keep on|off      Keep the Desktop's Shape (every Desktop window follows)
 ///   view size <w> <h> [window]   a stream window's picture area set, as a drag would leave it
@@ -256,6 +257,16 @@ enum AgentHarness {
             default: return fail("view actual|fit|zoom|keep on|off|size <w> <h>")
             }
             settle { ok(state(app)) }
+        case "tip":
+            // tip <button>|hide [window]: a toolbar button's tooltip card, shown at once (ToolbarTip).
+            guard words.count >= 2 else { return fail("tip keys|shape|gestures|quality|refresh|launcher|warning|hide") }
+            if words[1] == "hide" { ToolbarTip.shared.hide(); return settle { ok(state(app)) } }
+            let named = words.count > 2 ? words[2...].joined(separator: " ") : nil
+            let target = named.flatMap { n in NSApp.windows.first { $0 is StreamWindow && $0.title == n } }
+                ?? NSApp.orderedWindows.first { $0 is StreamWindow && $0.isVisible }
+            guard let w = target as? StreamWindow, let bar = w.toolbarController else { return fail("no stream window") }
+            guard bar.showTipForTest(words[1]) else { return fail("no tooltip for “\(words[1])”") }
+            settle { ok(state(app)) }
         case "capture":
             // capture on|off: the launcher's Capture shortcuts switch (every open window follows).
             SystemKeyTap.shared.enabled = words.dropFirst().first == "on"
@@ -370,6 +381,12 @@ enum AgentHarness {
             ],
             "streamWindows": streams,
             "keepDesktopShape": DesktopSizing.keepsShape,
+            "tip": ToolbarTip.shared.shown.map { c -> [String: Any] in
+                let card = ToolbarTip.shared.cardForTest
+                return ["title": c.title, "text": c.text, "chip": c.chip ?? "", "hint": c.hint ?? "",
+                        "width": Int(card?.frame.width ?? 0), "height": Int(card?.frame.height ?? 0),
+                        "fits": card?.fitsForTest ?? false, "overflow": card?.overflowForTest ?? "", "textLines": card?.textLinesForTest ?? 0]
+            } ?? ["title": "", "text": "", "chip": "", "hint": "", "width": 0, "height": 0, "fits": false, "textLines": 0],
             "dock": app.windows.dock.planned,
             "menuFavourites": app.launcher.favouriteMenuItems().map(\.title),
             "menuRecent": app.launcher.recentMenuItems().map(\.title),
@@ -385,6 +402,7 @@ enum AgentHarness {
         switch which {
         case "launcher": app.launcher.windowForTest
         case "key": keyWindow(app)
+        case "tip": ToolbarTip.shared.panelForTest
         default: NSApp.windows.first { $0.isVisible && $0.title == which }
         }
     }

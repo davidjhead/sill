@@ -1,0 +1,42 @@
+# The toolbar's tooltip cards (ToolbarTip, option B): each button's name, what it does, its state and what a
+# click does, in a dark card 260 points wide whose every line wraps inside it. Shown at once here (`tip`); a
+# real pointer waits 0.4 s.
+wait apps 30
+view keep on
+click 75 242
+wait stream 15
+tip shape
+expect tip.title == Keep Desktop shape
+expect tip.chip == On
+expect tip.hint == Click to resize freely
+expect tip.width == 260
+expect tip.fits == true
+expect tip.textLines > 1
+snap tooltip-shape.png tip
+toolbar shape
+tip shape
+expect tip.chip == Off
+toolbar shape
+tip keys
+expect tip.title == Command keys
+expect tip.chip == Off
+expect tip.fits == true
+tip quality
+expect tip.title == Quality
+expect tip.chip contains fps
+expect tip.fits == true
+snap tooltip-quality.png tip
+tip gestures
+expect tip.title == Mission Control and gestures
+tip launcher
+expect tip.title == Show all apps and windows
+expect tip.fits == true
+linkwarning behind
+tip warning
+expect tip.title contains keep up
+expect tip.chip == Behind
+expect tip.fits == true
+snap tooltip-warning.png tip
+linkwarning clear
+tip hide
+expect tip.width == 0
