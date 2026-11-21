@@ -283,8 +283,11 @@ final class ToggleToolbarButton: NSButton {
         setButtonType(.pushOnPushOff)
         title = ""
         isBordered = false
-        imagePosition = .imageLeading
+        imagePosition = .imageOnly
         imageHugsTitle = true
+        imageScaling = .scaleNone
+        // The size AppKit draws the toolbar's other symbols at, so a lit symbol is not a smaller one.
+        symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
         font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
         wantsLayer = true
         layer?.cornerRadius = 6
@@ -296,7 +299,13 @@ final class ToggleToolbarButton: NSButton {
     required init?(coder: NSCoder) { fatalError() }
 
     override var state: NSControl.StateValue { didSet { paint() } }
-    override var title: String { didSet { invalidateIntrinsicContentSize(); holder.needsLayout = true } }
+    /// No label: the symbol alone, centred in the fill (a leading image left room for a label, off centre).
+    override var title: String {
+        didSet {
+            imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+            invalidateIntrinsicContentSize(); holder.needsLayout = true
+        }
+    }
 
     /// The toolbar item's view: this button with 3 points either side, so two lit buttons side by side
     /// have a gap between their fills; its width follows the label's (Auto Layout).
@@ -308,6 +317,7 @@ final class ToggleToolbarButton: NSButton {
             leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 3),
             trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -3),
             centerYAnchor.constraint(equalTo: v.centerYAnchor),
+            heightAnchor.constraint(equalToConstant: 26),   // every lit pill the same height, label or not
             v.heightAnchor.constraint(equalToConstant: 28),
         ])
         setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -317,8 +327,14 @@ final class ToggleToolbarButton: NSButton {
     /// Room around the symbol (and the label while there is one) for the fill.
     override var intrinsicContentSize: NSSize {
         let s = super.intrinsicContentSize
-        return NSSize(width: s.width + (title.isEmpty ? 14 : 18), height: max(s.height + 8, 26))
+        // Icon only: a fixed 34 × 26 pill with the symbol in its middle; with a label, 9 points each side.
+        if title.isEmpty { return NSSize(width: 34, height: 26) }
+        return NSSize(width: s.width + 18, height: 26)
     }
+
+    /// Auto Layout sizes the frame itself: an image-only button's own alignment insets made its frame,
+    /// and so its fill, 5 points taller than the labelled one's.
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()

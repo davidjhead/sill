@@ -128,8 +128,8 @@ struct LauncherView: View, Equatable {
         .background(Backdrop())
         .foregroundStyle(theme.ink)
         .environment(\.colorScheme, theme.scheme)
-        .onAppear { searchFocused = true }
-        .onReceive(NotificationCenter.default.publisher(for: Launcher.focusSearch)) { _ in searchFocused = true }
+        // The search never takes the keyboard by itself (Launcher.windowDidBecomeKey): a click on it, or
+        // ⌘F, gives it the keyboard.
         .onExitCommand { actions.close() }
         #if DEBUG
         .onChange(of: query, initial: true) { _, q in LauncherQuery.current = q }   // the agent harness's state
@@ -455,6 +455,11 @@ struct LauncherView: View, Equatable {
                 .autocorrectionDisabled(true)   // a search: no corrections or completions under it
                 .onSubmit { if let first = model.firstChoice { actions.open(first) } }
                 .accessibilityLabel("Search \(page.macName)")
+        }
+        .background {
+            Button("Search") { searchFocused = true }   // ⌘F, as in Finder and Safari
+                .keyboardShortcut("f", modifiers: .command)
+                .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
         }
         .font(.system(size: 13))
         .padding(.horizontal, 13)

@@ -70,12 +70,22 @@ final class Launcher: NSObject, NSWindowDelegate {
         window?.makeFirstResponder(nil)
     }
 
-    /// In front again: the search takes the keyboard back (LauncherView).
+    /// In front (its first showing too): the search does not take the keyboard by itself. AppKit gives a
+    /// window's first text field the keyboard when it comes in front, and an empty, focused search showed
+    /// macOS's AutoFill bubble with nothing in it (David, 2026-11-21: "never starts with the cursor in the
+    /// search field"). A click that brought the window forward keeps what it clicked, the search included.
     func windowDidBecomeKey(_ notification: Notification) {
-        NotificationCenter.default.post(name: Self.focusSearch, object: nil)
+        if let event = NSApp.currentEvent, [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) { return }
+        letGoOfSearch()
+        DispatchQueue.main.async { [weak self] in self?.letGoOfSearch() }   // after SwiftUI's own focus pass
     }
 
-    static let focusSearch = Notification.Name("SillLauncherFocusSearch")
+    /// The search's field editor lets go of the keyboard (nothing else that has it does).
+    private func letGoOfSearch() {
+        guard let window, window.firstResponder is NSTextView else { return }
+        window.makeFirstResponder(nil)
+    }
+
 
     func windowWillClose(_ notification: Notification) {
         window?.delegate = nil

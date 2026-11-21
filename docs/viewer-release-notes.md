@@ -139,6 +139,7 @@ One window for everything the other Mac offers, opened on connecting and by Sill
   front, or of every app while a Desktop is in front.
 - **Files**: drop files on a window to give them to its app; drag files out of a window onto this Mac
   (the Trash too).
+- The launcher's search waits to be clicked (or ⌘F) before it takes the keyboard.
 - **About Sill Viewer** shows the version, build number and commit.
 
 ## Known limitations
