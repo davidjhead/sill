@@ -183,18 +183,7 @@ final class Launcher: NSObject, NSWindowDelegate {
         recent.appOrder = .recent
         let items = LauncherModel.make(recent).recent
         guard !items.isEmpty else { return [Self.note("Nothing opened from here yet")] }
-        return items.map { item in
-            switch item {
-            case .app(let a): return appItem(a)
-            case .desktop(let d):
-                let menuItem = ClosureItem(title: d.name == "Desktop" ? "Desktop" : "Desktop — \(d.name)") { [weak self] in
-                    self?.actions.open(.desktop(d.source))
-                }
-                menuItem.image = NSImage(systemSymbolName: "menubar.dock.rectangle", accessibilityDescription: nil)
-                menuItem.state = d.isOpen ? .on : .off
-                return menuItem
-            }
-        }
+        return items.map(appItem)
     }
 
     private func appItem(_ a: LauncherModel.App) -> NSMenuItem {

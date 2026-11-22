@@ -88,7 +88,13 @@ struct WelcomeView: View {
                 }
                 .opacity(ready ? 1 : 0.45)
                 Text(mac.name).font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                if let word = mac.word {
+                if mac.word == "Not paired" {
+                    // What a click does on a Mac not paired yet, in place of "Not paired" (the faded screen
+                    // says that): it pairs, and Sill on that Mac shows a code; the others connect.
+                    Text("Pair…").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(theme.onPill)
+                        .padding(.horizontal, 12).frame(height: 18)
+                        .background(Capsule().fill(theme.pill.opacity(0.9)))
+                } else if let word = mac.word {
                     HStack(spacing: 5) {
                         Circle().fill(dot(mac)).frame(width: 6, height: 6)
                         Text(word).font(.system(size: 11.5)).foregroundStyle(theme.ink.opacity(0.7))
@@ -102,6 +108,7 @@ struct WelcomeView: View {
             .contentShape(RoundedRectangle(cornerRadius: 18))
         }
         .buttonStyle(LauncherTileStyle(padding: 0))
+        .help(mac.word == "Not paired" ? "Pair with \(mac.name): Sill on it shows a 12-digit code to type here" : "")
         .contextMenu {
             if let id = mac.macID {
                 if mac.route == .network { Button("Connect Remotely") { client.connectRemotely(id) } }

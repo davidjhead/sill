@@ -188,18 +188,23 @@ struct LauncherView: View, Equatable {
             Divider()
             Button("Disconnect from \(page.macName)", action: actions.disconnect)
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 RoundedRectangle(cornerRadius: 10).fill(theme.ink.opacity(0.18))
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(theme.ink.opacity(0.25)))
                     .overlay(Image(systemName: "desktopcomputer").font(.system(size: 16)))
-                    .frame(width: 34, height: 34)
+                    .frame(width: 30, height: 30)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(page.macName).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                    HStack(spacing: 5) {
+                    // "Connected · 120 fps" whole (it was cut to "Connected · 5…"): a narrower icon and gaps
+                    // give it room, digits of one width keep it still as the rate changes, and it shrinks a
+                    // little rather than lose the rate.
+                    HStack(spacing: 4) {
                         Circle().fill(page.locked == nil ? theme.ok : theme.warn).frame(width: 6, height: 6)
-                        StatusText(status: liveStatus, fallback: page.status).font(.system(size: 11)).foregroundStyle(theme.ink.opacity(0.72)).lineLimit(1)
+                        StatusText(status: liveStatus, fallback: page.status).font(.system(size: 11).monospacedDigit())
+                            .foregroundStyle(theme.ink.opacity(0.72)).lineLimit(1).minimumScaleFactor(0.8)
                     }
                 }
+                .layoutPriority(1)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(theme.ink.opacity(0.8))
             }
@@ -272,7 +277,10 @@ struct LauncherView: View, Equatable {
                 settingRow("Mute on This Mac") {
                     Toggle("", isOn: Binding(get: { s.muted }, set: { _ in actions.toggleMute() }))
                 }
-                .help("Silence \(page.macName)’s sound here alone; it keeps sending")
+                .disabled(s.sendAudio != true)   // nothing to mute while the other Mac sends no sound
+                .opacity(s.sendAudio == true ? 1 : 0.5)
+                .help(s.sendAudio == true ? "Silence \(page.macName)’s sound here alone; it keeps sending"
+                                          : "Turn on Send Audio to hear \(page.macName) here; then this mutes it on this Mac alone")
             }
             settingRow("Capture shortcuts") { Toggle("", isOn: Binding(get: { s.captureOn }, set: { _ in actions.toggleCapture() })) }
                 .help("⌘Tab, ⌘Space and the other shortcuts go to the other Mac while its window has the keyboard")
@@ -308,6 +316,7 @@ struct LauncherView: View, Equatable {
         let s = page.settings
         Button { actions.setSendAudio(!(s.sendAudio ?? false)) } label: { checked(s.sendAudio == true, "Send Audio (Beta)") }
         Button { actions.toggleMute() } label: { checked(s.muted, "Mute on This Mac") }
+            .disabled(s.sendAudio != true)
     }
 
     /// Quality, the resolution and the frame rate, as one menu: the sidebar's row and the hidden sidebar's
@@ -702,53 +711,28 @@ struct LauncherView: View, Equatable {
         }
     }
 
-    /// All Apps: A to Z, or Recent, which holds only what was opened from here (apps and Desktops),
-    /// latest first, and says so while it is empty.
+    /// All Apps: A to Z, or Recent, which holds only the apps opened from here, latest first, and says so
+    /// while it is empty. Desktops are the sidebar's (Desktops), never tiles among the apps.
     @ViewBuilder private func allApps(_ model: LauncherModel) -> some View {
         if page.input.appOrder == .recent && query.isEmpty {
             section("All Apps", trailing: { sortControl }) {
                 if model.recent.isEmpty {
                     HStack(spacing: 8) {
                         Image(systemName: "clock")
-                        Text("Apps and Desktops you open from here show up here, the latest first.")
+                        Text("Apps you open from here show up here, the latest first.")
                     }
                     .font(.system(size: 12)).foregroundStyle(theme.ink.opacity(0.7))
                     .padding(.horizontal, 16).frame(height: 44)
                     .background(RoundedRectangle(cornerRadius: 22).strokeBorder(theme.ink.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 84, maximum: 110), spacing: 4)], spacing: 10) {
-                        ForEach(Array(model.recent.enumerated()), id: \.offset) { _, item in
-                            switch item {
-                            case .app(let a): appTile(a)
-                            case .desktop(let d): recentDesktopTile(d)
-                            }
-                        }
+                        ForEach(model.recent, id: \.bundleID) { a in appTile(a) }
                     }
                 }
             }
         } else {
             appGrid("All Apps", model.apps, sortable: true)
         }
-    }
-
-    /// A Desktop in Recent: a display's picture where an app's icon would be.
-    private func recentDesktopTile(_ d: LauncherModel.Desktop) -> some View {
-        Button { actions.open(.desktop(d.source)) } label: {
-            VStack(spacing: 6) {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(LinearGradient(colors: [Color(red: 0.24, green: 0.43, blue: 0.69), Color(red: 0.42, green: 0.29, blue: 0.55)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .overlay(Image(systemName: "menubar.dock.rectangle").font(.system(size: 22, weight: .light)).foregroundStyle(.white))
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.6), lineWidth: 1.5))
-                    .frame(width: 52, height: 52)
-                    .shadow(color: .black.opacity(0.25), radius: 5, y: 3)
-                Text(d.name).font(.system(size: 11)).foregroundStyle(theme.ink.opacity(0.92)).lineLimit(1).truncationMode(.tail)
-                Circle().fill(d.isOpen ? theme.ok : .clear).frame(width: 5, height: 5)
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(LauncherTileStyle())
-        .accessibilityLabel("\(d.name), Desktop" + (d.isOpen ? ", open" : ""))
     }
 
     private func appGrid(_ title: String, _ apps: [LauncherModel.App], sortable: Bool) -> some View {
@@ -789,12 +773,17 @@ struct LauncherView: View, Equatable {
         Button { actions.open(.app(a.bundleID)) } label: {
             VStack(spacing: 6) {
                 appIcon(a.bundleID, name: a.name, size: 52)
-                Text(a.name).font(.system(size: 11)).foregroundStyle(theme.ink.opacity(0.92)).lineLimit(1).truncationMode(.tail)
+                // Two lines, centred, before a long name is cut ("1Password for Safari", not "1Password fo…"),
+                // and the whole name on hover.
+                Text(a.name).font(.system(size: 11)).foregroundStyle(theme.ink.opacity(0.92))
+                    .lineLimit(2).multilineTextAlignment(.center).truncationMode(.tail)
+                    .frame(height: 28, alignment: .top)
                 runningDot(a)
             }
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(LauncherTileStyle())
+        .help(a.name)
         .modifier(AppMenu(app: a, actions: actions))
     }
 

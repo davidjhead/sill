@@ -234,7 +234,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                                        : "\(client.macName) sends the sound of what streams, to every device."
         guard send != nil else { return [sendItem] }
         let mute = toggle("Mute on This Mac", AudioPlayer.muted) { [app] in app.toggleMute() }
-        mute.toolTip = "Silence \(client.macName)’s sound here alone; it keeps sending."
+        mute.isEnabled = send == true   // nothing to mute while the other Mac sends no sound
+        mute.toolTip = send == true ? "Silence \(client.macName)’s sound here alone; it keeps sending."
+                                    : "Turn on Send Audio to hear \(client.macName) here; then this mutes it on this Mac alone."
         return [sendItem, mute]
     }
 

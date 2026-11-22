@@ -1,5 +1,5 @@
-# All Apps' Recent: empty until something is opened from here, then the apps and the Desktop opened, the
-# latest first; the favourites stay whatever the order (one added in A to Z, never opened).
+# All Apps' Recent: empty until something is opened from here, then the apps opened, the latest first, never
+# a Desktop (those are the sidebar's); the favourites stay whatever the order (one added in A to Z, never opened).
 wait apps 30
 # A favourite in A to Z (Calculator: third row, first column, with this Mac's apps), never opened from here
 rightclick 273 430
@@ -22,15 +22,15 @@ key esc
 launcher show
 expect launcher.recent contains Chess
 expect launcher.recent !contains Calculator
-# The Desktop opened from the sidebar comes first
+# The Desktop opened from the sidebar stays out of Recent: Chess is still first
 click 75 242
 wait stream 15
 launcher show
-expect launcher.recent.0 == Desktop
-expect launcher.recent.1 == Chess
-# The menu bar menu's Recent: the same, latest first, whichever order All Apps shows
-expect menuRecent.0 == Desktop
-expect menuRecent.1 == Chess
+expect launcher.recent.0 == Chess
+expect launcher.recent !contains Desktop
+# The menu bar menu's Recent: the same, whichever order All Apps shows
+expect menuRecent.0 == Chess
+expect menuRecent !contains Desktop
 # Its Favourites opens the app (the test host logs the launch)
 statusmenu favourites Calculator
 expect launcher.recent.0 == Calculator

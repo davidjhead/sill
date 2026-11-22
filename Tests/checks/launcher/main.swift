@@ -130,8 +130,9 @@ do {
 check(LauncherModel.toggled(["a", "b"], "c") == ["a", "b", "c"], "an app added goes last")
 check(LauncherModel.toggled(["a", "b", "c"], "b") == ["a", "c"], "an app removed leaves the rest in order")
 
-// Recent: only what was used from here (apps, and Desktops by their recentKey), latest first, a tie A to Z;
-// empty until something is; a search still looks through every app; nothing of it in the A to Z order.
+// Recent: only the apps used from here, latest first, a tie A to Z, never a Desktop (the sidebar's, though
+// its use is kept by its recentKey); empty until something is; a search still looks through every app;
+// nothing of it in the A to Z order.
 do {
     var i = base
     i.appOrder = .recent
@@ -140,11 +141,10 @@ do {
                  LauncherModel.recentKey(.desktop): 400]   // the host lists Xcode before Safari
     let m = LauncherModel.make(i)
     check(m.apps.map(\.name) == ["Notes", "Safari", "Xcode"], "only the used apps, latest first, a tie A to Z: \(m.apps.map(\.name))")
-    check(m.recent.map(\.name) == ["Notes", "Desktop", "Safari", "Xcode"], "Recent's list has the Desktop by when: \(m.recent.map(\.name))")
-    if case .desktop(let d)? = m.recent.dropFirst().first { check(d.source == .desktop, "the Desktop's tile opens the Desktop") }
-    else { check(false, "the second of Recent is the Desktop") }
+    check(m.recent.map(\.name) == ["Notes", "Safari", "Xcode"], "Recent's list is the apps alone, no Desktop: \(m.recent.map(\.name))")
     check(LauncherModel.make(i, query: "a").apps.first?.name == "app Store", "a search in Recent looks through every app")
-    check(LauncherModel.make(i, query: "desk").recent.map(\.name) == ["Desktop"], "a search narrows Recent's list too")
+    check(LauncherModel.make(i, query: "saf").recent.map(\.name) == ["Safari"], "a search narrows Recent's list too")
+    check(LauncherModel.make(i, query: "desk").recent.isEmpty, "a used Desktop is never in Recent's list, searched or not")
     i.favourites = ["com.apple.iCal", "com.apple.Notes"]   // Calendar never used from here
     check(LauncherModel.make(i).favourites.map(\.name) == ["Calendar", "Notes"], "the favourites stay in Recent, used or not: \(LauncherModel.make(i).favourites.map(\.name))")
     i.favourites = []

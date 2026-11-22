@@ -12,8 +12,9 @@ import StreamProtocol
 /// - Apps: every installed app, with any app that has a window but is not installed in a listed folder
 ///   added; `running` when it has a window. A to Z; or Recent: only the apps used from this Mac (opened
 ///   from the launcher, or one of their windows taking the keyboard), latest first, none before any is.
-/// - Recent: Recent's whole list, the apps used and the Desktops opened from this Mac together, latest
-///   first (a tie A to Z); empty in the A to Z order.
+/// - Recent: the apps used from this Mac, latest first (a tie A to Z); empty in the A to Z order. Never a
+///   Desktop: those are the sidebar's (UX pass, 2026-11-22: the Desktop showed among the apps as well as
+///   under Desktops). A Desktop's use is still kept (`recentKey`), unread.
 ///
 /// A search (case and accents ignored) keeps what matches: a name or a word in it starting with the
 /// query first, then names containing it, each in its section's order (a search looks through every
@@ -52,19 +53,6 @@ struct LauncherModel: Equatable {
         case recent    // most recently used first
     }
 
-    /// One of Recent's tiles: an app used, or a Desktop opened, from this Mac.
-    enum RecentItem: Equatable {
-        case app(App)
-        case desktop(Desktop)
-
-        var name: String {
-            switch self {
-            case .app(let a): a.name
-            case .desktop(let d): d.name == "Desktop" ? "Desktop" : d.name
-            }
-        }
-    }
-
     enum Choice: Equatable {
         case desktop(StreamSource)
         case window(UInt32)
@@ -88,7 +76,7 @@ struct LauncherModel: Equatable {
     var windows: [Window]
     var favourites: [App] = []
     var apps: [App]
-    var recent: [RecentItem] = []
+    var recent: [App] = []
 
     var isEmpty: Bool { desktops.isEmpty && windows.isEmpty && favourites.isEmpty && apps.isEmpty && recent.isEmpty }
 
@@ -117,7 +105,7 @@ struct LauncherModel: Equatable {
         let favourites = input.favourites.compactMap { id in seen.insert(id).inserted ? byID[id] : nil }
         let desktops = desktops(input)
         let all = LauncherModel(desktops: desktops, windows: windows(input), favourites: favourites, apps: apps,
-                                recent: input.appOrder == .recent ? recent(apps, desktops, input.recents) : [])
+                                recent: input.appOrder == .recent ? recent(apps, input.recents) : [])
         let q = fold(query.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !q.isEmpty else { return all }
         return LauncherModel(desktops: ranked(all.desktops, q) { [$0.name, $0.detail ?? ""] },
@@ -129,14 +117,13 @@ struct LauncherModel: Equatable {
 
     private static func named(_ input: Input) -> Input { var i = input; i.appOrder = .name; return i }
 
-    /// Recent's list: the used apps (already latest first) and the Desktops opened, merged by when.
-    private static func recent(_ apps: [App], _ desktops: [Desktop], _ recents: [String: Double]) -> [RecentItem] {
-        let items = apps.compactMap { a in recents[a.bundleID].map { (t: $0, item: RecentItem.app(a)) } }
-            + desktops.compactMap { d in recents[recentKey(d.source)].map { (t: $0, item: RecentItem.desktop(d)) } }
+    /// Recent's list: the used apps, latest first, a tie A to Z.
+    private static func recent(_ apps: [App], _ recents: [String: Double]) -> [App] {
+        let items = apps.compactMap { a in recents[a.bundleID].map { (t: $0, app: a) } }
         return items.sorted { a, b in
             if a.t != b.t { return a.t > b.t }
-            return a.item.name.localizedStandardCompare(b.item.name) == .orderedAscending
-        }.map(\.item)
+            return a.app.name.localizedStandardCompare(b.app.name) == .orderedAscending
+        }.map(\.app)
     }
 
     /// An app's windows on the other Mac that opening it from here shows, front to back as listed: titled,

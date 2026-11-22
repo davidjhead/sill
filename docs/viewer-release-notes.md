@@ -141,6 +141,10 @@ One window for everything the other Mac offers, opened on connecting and by Sill
 - **Files**: drop files on a window to give them to its app; drag files out of a window onto this Mac
   (the Trash too).
 - The launcher's search waits to be clicked (or ⌘F) before it takes the keyboard.
+- The launcher: the sidebar shows the frame rate whole ("Connected · 60 fps"); long app names take two
+  lines (the whole name on hover); All Apps' Recent lists apps only, the Desktops staying in the sidebar;
+  a Mac not paired yet says **Pair…** on the welcome page.
+- **Mute on This Mac** is greyed out while Send Audio is off, as there is nothing to mute.
 - **About Sill Viewer** shows the version, build number and commit.
 
 ## Known limitations
