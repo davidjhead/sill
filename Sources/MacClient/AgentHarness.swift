@@ -30,6 +30,7 @@ import StreamProtocol
 ///                         (its Resolution) (default 10 s)
 ///   dockicon <path>       the Desktop's Dock icon as a PNG
 ///   toolbar keys|shape|launcher|refresh [window]   a stream window's toolbar button
+///   close [window]        a stream window closed as its close button does (`key cmd-w` goes to the launcher's)
 ///   capture on|off        the launcher's Capture shortcuts switch, for every window
 ///   tip keys|shape|gestures|quality|refresh|launcher|warning|hide [window]   a toolbar button's tooltip card
 ///   view actual|fit|zoom [window]   a Desktop window's Actual Size, Fit to Screen, or the green button
@@ -217,6 +218,19 @@ enum AgentHarness {
                 ?? NSApp.orderedWindows.first { $0 is StreamWindow && $0.isVisible }
             guard let w = target as? StreamWindow, let bar = w.toolbarController else { return fail("no stream window") }
             guard bar.pressForTest(words[1]) else { return fail("no toolbar button “\(words[1])”") }
+            settle { ok(state(app)) }
+        case "close":
+            // close [window]: a stream window closed as its close button does (performClose, so
+            // windowShouldClose and windowWillClose run), the frontmost one when none is named. `key cmd-w`
+            // cannot: the harness's key window is the launcher's, shown or not.
+            let named = words.count > 1 ? words[1...].joined(separator: " ") : nil
+            let target = named.flatMap { n in NSApp.windows.first { $0 is StreamWindow && $0.isVisible && $0.title == n } }
+                ?? NSApp.orderedWindows.first { $0 is StreamWindow && $0.isVisible }
+            guard let w = target else { return fail(named.map { "no stream window “\($0)”" } ?? "no stream window") }
+            // No close animation: on a harness window (alpha 0, the app never active) AppKit's runs on a
+            // worker thread that never finishes, one thread and ~0.4 MB kept per close (2026-11-22's step).
+            w.animationBehavior = .none
+            w.performClose(nil)
             settle { ok(state(app)) }
         case "linkwarning":
             // linkwarning behind|clear: the other Mac's link report as though it said the link can't

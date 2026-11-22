@@ -360,13 +360,16 @@ final class ToolbarButton: NSButton {
     override var title: String {
         didSet {
             imagePosition = title.isEmpty ? .imageOnly : .imageLeading
-            invalidateIntrinsicContentSize(); holder.needsLayout = true
+            invalidateIntrinsicContentSize(); superview?.needsLayout = true   // the holder, once made
         }
     }
 
     /// The toolbar item's view: this button with 3 points either side, so two lit buttons side by side
-    /// have a gap between their fills; its width follows the label's (Auto Layout).
-    private(set) lazy var holder: NSView = {
+    /// have a gap between their fills; its width follows the label's (Auto Layout). Made once, then it is
+    /// the button's superview: the holder keeps the button, never the other way round (a stored holder
+    /// and its subview kept each other, so every closed window's seven buttons stayed: 2026-11-22's step).
+    var holder: NSView {
+        if let v = superview { return v }
         let v = NSView()
         translatesAutoresizingMaskIntoConstraints = false
         v.addSubview(self)
@@ -379,7 +382,7 @@ final class ToolbarButton: NSButton {
         ])
         setContentCompressionResistancePriority(.required, for: .horizontal)
         return v
-    }()
+    }
 
     override var intrinsicContentSize: NSSize {
         let s = super.intrinsicContentSize

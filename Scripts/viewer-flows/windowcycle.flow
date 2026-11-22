@@ -1,0 +1,34 @@
+# A stream window closed and opened again, three times: the close button's way (`close`), so the stream
+# stops (active none) and no stream window stays; each time the Desktop opens again it streams in one
+# window, and the launcher still has its apps.
+wait apps 30
+click 75 242
+wait stream 15
+expect active == desktop
+expect streamWindows > 0
+expect streamWindows < 2
+close
+expect streamWindows == []
+expect active == none
+expect connected == true
+launcher show
+click 75 242
+wait stream 15
+expect active == desktop
+expect streamWindows > 0
+expect streamWindows < 2
+close
+expect streamWindows == []
+expect active == none
+launcher show
+click 75 242
+wait stream 15
+expect active == desktop
+expect streamWindows > 0
+expect streamWindows < 2
+expect counts.apps > 0
+snap windowcycle-reopened.png all
+close
+expect streamWindows == []
+expect active == none
+expect connected == true
