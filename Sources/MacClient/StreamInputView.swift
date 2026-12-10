@@ -181,8 +181,9 @@ final class StreamInputView: NSView {
     func sendViewportNow() {
         viewportWork?.cancel()
         guard client.connected, bounds.width > 0, bounds.height > 0 else { return }
-        client.sendViewport(Viewport(width: Double(bounds.width), height: Double(bounds.height), scale: textScale,
-                                     fps: StreamClient.wantedFPS(remote: client.awayCapsFrameRate)))
+        // An app window's panel held so the display the other Mac stages it on stays makeable (ViewportCap).
+        client.sendViewport(ViewportCap.viewport(width: Double(bounds.width), height: Double(bounds.height), scale: textScale,
+                                                 fps: StreamClient.wantedFPS(remote: client.awayCapsFrameRate)))
     }
 
     // MARK: Holding input through a switch

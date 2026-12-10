@@ -77,6 +77,12 @@ final class MainRouter: @unchecked Sendable {
         begun = false
     }
 
+    /// Where the main stream draws now, if anywhere (StreamWindows hides that window's placeholder at its first picture).
+    var drawingInto: FrameSink? {
+        lock.lock(); defer { lock.unlock() }
+        return target
+    }
+
     /// Whether the main stream draws into `feed` now (the check's view of the routing).
     func draws(into feed: FrameSink) -> Bool {
         lock.lock(); defer { lock.unlock() }

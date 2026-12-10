@@ -143,6 +143,7 @@ One window for everything the other Mac offers, opened on connecting and by Sill
 - **Files**: drop files on a window to give them to its app; drag files out of a window onto this Mac
   (the Trash too). Only with a Sill on the other Mac that takes Sill Viewer's file drop, which no
   released Sill does yet: Sill 0.7's own way of sending files is the next step for Sill Viewer.
+- A reopened window shows black bars, not the last session's picture, around a picture of another shape.
 - **ISO keyboards**: the key left of 1 (§ on a British keyboard, º on a Spanish one) reaches the other
   Mac, with ⌥ too (a Spanish keyboard's backslash), where it runs Sill 0.7 or later.
 - **Sill 0.7**: works with Sill for Mac 0.7.0 as with earlier ones (built from the same code).
@@ -154,6 +155,10 @@ One window for everything the other Mac offers, opened on connecting and by Sill
 - **About Sill Viewer** shows the version, build number and commit.
 
 ## Known limitations
+- **Large app windows**: the other Mac shows an app's window on a hidden display of its own, which it
+  makes far larger than the window (built for an iPad). For a window longer than 1980 points, Sill Viewer
+  asks for a smaller display with the window kept at its size here, so the other Mac (a virtual machine
+  especially) can make it. If that Mac still struggles, turn off Virtual Display in Sill there.
 - **Resizing**: after a resize the picture can show black bars for up to about a second while the other
   Mac restarts its stream at the new size. Only the window in front is resized; a window in the
   background takes its new size when you click into it.

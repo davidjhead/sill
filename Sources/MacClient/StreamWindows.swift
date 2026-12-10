@@ -169,15 +169,26 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         let shownPS = client.onParameterSets
         client.onParameterSets = { ps in OpenTiming.parameterSets(); shownPS?(ps); router.parameterSets(ps) }
         let shownFrame = client.onFrame
-        client.onFrame = { data, isKey in
+        client.onFrame = { [weak self] data, isKey in
             OpenTiming.frame(data.count, keyframe: isKey)
             shownFrame?(data, isKey)
             router.frame(data, isKeyframe: isKey)
+            // A window's first picture: its placeholder (the last session's thumbnail) goes, so a picture of
+            // another shape has black bars around it, never the old picture blurred (David, 2026-12-10).
+            if isKey, let feed = router.drawingInto { DispatchQueue.main.async { self?.pictureCame(into: feed) } }
             if OpenTiming.enabled, let feed = OpenTiming.feed, router.draws(into: feed) { OpenTiming.firstDrawn(data.count, keyframe: isKey) }
         }
     }
 
     var openSources: Set<StreamSource> { Set(open.keys) }
+
+    /// The main stream drew a keyframe into `feed`: that window has its own picture now, and its placeholder goes for
+    /// good (its layer keeps the last picture while another window streams). Main thread.
+    private func pictureCame(into feed: FrameSink) {
+        for window in open.values where window.side.feed === feed && !window.placeholder.isHidden {
+            window.placeholder.isHidden = true
+        }
+    }
 
     // MARK: Windows kept across sessions
 

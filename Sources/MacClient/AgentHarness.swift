@@ -361,6 +361,7 @@ enum AgentHarness {
                 info["toast"] = app.windows.linkToast.map { $0.superview === w.container } ?? false
                 info["keysTitle"] = w.toolbarController?.keysTitleForTest ?? ""
                 info["shapeButton"] = w.toolbarController?.shapeOnForTest ?? false
+                info["placeholder"] = !w.placeholder.isHidden   // the last session's thumbnail, until its first picture
                 info["toolbar"] = w.toolbar?.items.map(\.itemIdentifier.rawValue) ?? []
                 info["desktop"] = w.isDesktop
                 let content = w.contentLayoutRect.size

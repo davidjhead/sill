@@ -5,5 +5,7 @@ click 75 242
 wait stream 15
 expect active == desktop
 expect streamWindows > 0
+# Its first picture took the placeholder away: bars around a picture of another shape are black, never an old thumbnail
+expect streamWindows.0.placeholder == false
 expect dock contains Desktop
 dockicon desktop-dock-icon.png
