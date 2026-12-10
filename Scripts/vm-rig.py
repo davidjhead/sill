@@ -59,12 +59,18 @@ def ssh(host, command, timeout=30):
 
 
 def screenshot(host, path):
-    code, _, err = ssh(host, "screencapture -x -t png /tmp/sill-rig.png")
+    """Every display of the VM, one PNG each (`screencapture` takes one file a display): the main one as `path`, Sill's stage
+    display (where a streamed window is, Virtual Display on) as `path` with -2 before .png. Returns the paths, joined."""
+    code, listed, err = ssh(host, "rm -f /tmp/sill-rig-*.png; screencapture -x -t png /tmp/sill-rig-1.png /tmp/sill-rig-2.png /tmp/sill-rig-3.png; ls /tmp/sill-rig-*.png")
     if code != 0: return f"screencapture failed: {err.strip()[:200]}"
-    r = subprocess.run(["scp", "-i", KEY, "-o", "BatchMode=yes", f"{USER}@{host}:/tmp/sill-rig.png", path], capture_output=True, text=True)
-    if r.returncode != 0: return f"scp failed: {r.stderr.strip()[:200]}"
-    subprocess.run(["sips", "-Z", "1400", path], capture_output=True)   # small enough to read
-    return path
+    got = []
+    for i, remote in enumerate(sorted(listed.split()), start=1):
+        local = path if i == 1 else path.replace(".png", f"-{i}.png")
+        r = subprocess.run(["scp", "-i", KEY, "-o", "BatchMode=yes", f"{USER}@{host}:{remote}", local], capture_output=True, text=True)
+        if r.returncode != 0: return f"scp failed: {r.stderr.strip()[:200]}"
+        subprocess.run(["sips", "-Z", "1400", local], capture_output=True)   # small enough to read
+        got.append(local)
+    return " ".join(got)
 
 
 def log_lines(host):
@@ -108,6 +114,10 @@ def run(out, names):
     host, port = check()
     os.makedirs(out, exist_ok=True)
     if not os.path.exists(agent.VIEWER): raise SystemExit("missing the debug Viewer: swift build first")
+    # This Mac's display awake while the rig runs: a layer on a sleeping display shows no frame, and `picture` reads the
+    # frame shown (run 4, 2026-12-10: "frame": false throughout, the display asleep). Held awake until we exit, never woken:
+    # a sleeping display at the start means no pictures, and the report says so.
+    subprocess.Popen(["caffeinate", "-d", "-w", str(os.getpid())])
     report = [f"# VM rig, {time.strftime('%Y-%m-%d %H:%M')}", f"Sill on {host}:{port}, app {APP}", ""]
     session = os.path.join(out, "session")
     os.makedirs(session, exist_ok=True)
