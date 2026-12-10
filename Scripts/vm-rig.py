@@ -3,6 +3,9 @@
 
     Scripts/vm-rig.py check                    the VM found, SSH and its screen capture working, Sill's log readable
     Scripts/vm-rig.py run [OUT] [--cases ...]  the matrix; a report in OUT (.build/vm-rig/<time>) and on stdout
+    Scripts/vm-rig.py watch [OUT] [--every S] [--minutes M]   watch only, while David drives the real Viewer: every
+                                               S seconds (5) each VM display pictured and Sill.log's new lines kept, for
+                                               M minutes (15) or until stopped; OUT/index.md lists them in order
 
 The one exception to the harness's loopback rule (CLAUDE.md, "Build and run"; AgentHarness `vmAllowed`): the debug
 Viewer dials the Sill of the virtual machine "David's Virtual Machine" on this Mac, found by Bonjour here and named to the
@@ -187,10 +190,39 @@ def run(out, names):
     print(f"report: {out}/report.md")
 
 
+def watch(out, every, minutes):
+    """Pictures and log lines only: no harness, nothing sent to the VM's Sill, nothing changed on either Mac. For the
+    break David sees in the real Viewer and the rig's harness never made (runs 3 to 6, 2026-12-10)."""
+    host, port = check()
+    os.makedirs(out, exist_ok=True)
+    index = open(os.path.join(out, "index.md"), "a")
+    index.write(f"# VM watch from {time.strftime('%Y-%m-%d %H:%M:%S')}, every {every} s\n\n"); index.flush()
+    seen = log_lines(host)
+    end = time.time() + minutes * 60
+    n = 0
+    while time.time() < end:
+        t0 = time.time(); n += 1
+        stamp = time.strftime("%H%M%S")
+        shot = screenshot(host, os.path.join(out, f"{n:04d}-{stamp}.png"))
+        now = log_lines(host)
+        lines = log_since(host, seen) if now > seen else []
+        seen = max(seen, now)
+        index.write(f"## {n:04d} at {time.strftime('%H:%M:%S')}\n{shot}\n" + "".join(f"    {l}\n" for l in lines) + "\n"); index.flush()
+        print(f"{n:04d} {time.strftime('%H:%M:%S')}: {len(shot.split())} display(s), {len(lines)} log line(s)", flush=True)
+        time.sleep(max(0, every - (time.time() - t0)))
+    print(f"watched: {out}/index.md", flush=True)
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if not a or a[0] not in ("check", "run"): raise SystemExit(__doc__)
+    if not a or a[0] not in ("check", "run", "watch"): raise SystemExit(__doc__)
     if a[0] == "check": check()
+    elif a[0] == "watch":
+        def opt(name, default):
+            return float(a[a.index(name) + 1]) if name in a else default
+        rest = [x for i, x in enumerate(a[1:], 1) if not x.startswith("--") and not (i > 1 and a[i - 1].startswith("--"))]
+        watch(rest[0] if rest else os.path.join(ROOT, ".build/vm-rig", "watch-" + time.strftime("%Y%m%d-%H%M%S")),
+              opt("--every", 5), opt("--minutes", 15))
     else:
         names = list(CASES)
         if "--cases" in a: names = a[a.index("--cases") + 1:]; a = a[:a.index("--cases")]
