@@ -12,6 +12,8 @@ MUTANTS = [
     ("the panel left as it was", "return Viewport(width: (width * k).rounded(), height: (height * k).rounded(), scale: scale * k", "return Viewport(width: width, height: height, scale: scale * k"),
     ("no floor on the scale", "let k = max(longest / long, ViewportBounds.scales.lowerBound / scale)", "let k = longest / long"),
     ("the rate dropped", "scale: scale * k, fps: fps)", "scale: scale * k, fps: nil)"),
+    ("no hold on the rate", "let fps = appWindow ? fps.map { min($0, appWindowFPS) } : fps", "let fps = fps"),
+    ("the Desktop's rate held too", "let fps = appWindow ? fps.map { min($0, appWindowFPS) } : fps", "let fps = fps.map { min($0, appWindowFPS) }"),
     ("the first cap", "static let longest: Double = 1100", "static let longest: Double = 1980"),
 ]
 caught = 0

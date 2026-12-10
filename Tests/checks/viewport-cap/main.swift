@@ -38,7 +38,7 @@ for (w, h) in [(1482.0, 1344.0), (2100.0, 1300.0), (1759.0, 2034.0), (1400.0, 24
     check(envelope(v) < 2400, "\(w)×\(h): a display the virtual machine made, not one it failed at")
     check(ViewportBounds.refusal(v) == nil, "\(w)×\(h): a viewport a host takes: \(ViewportBounds.refusal(v) ?? "")")
     check(abs(v.width / v.height - w / h) < 0.01, "\(w)×\(h): the panel keeps its shape")
-    check(v.fps == 120, "\(w)×\(h): the rate as it was")
+    check(v.fps == ViewportCap.appWindowFPS, "\(w)×\(h): the rate held to \(ViewportCap.appWindowFPS), got \(v.fps.map { "\($0)" } ?? "nil")")
 
     // The pick's viewport, no scale: the panel held all the same, still no scale.
     let p = vp(w, h, nil, fps: 120)
@@ -46,6 +46,13 @@ for (w, h) in [(1482.0, 1344.0), (2100.0, 1300.0), (1759.0, 2034.0), (1400.0, 24
     check(envelope(p) <= ViewportCap.longest / 0.5 + 1, "\(w)×\(h) picked: the display at most \(ViewportCap.longest / 0.5), got \(envelope(p))")
     check(abs(p.width / p.height - w / h) < 0.01 && ViewportBounds.refusal(p) == nil, "\(w)×\(h) picked: its shape kept, taken by a host")
 }
+
+// The rate: an app window's held, whatever its size; a Desktop's as it is; a lower one and none kept.
+check(vp(1000, 900, 1, fps: 120).fps == ViewportCap.appWindowFPS, "a window that fits: its rate held too")
+check(vp(1000, 900, nil, fps: 120).fps == ViewportCap.appWindowFPS, "a pick's viewport: its rate held too")
+check(vp(1000, 900, 1, fps: 30).fps == 30, "a lower rate kept")
+check(vp(1000, 900, 1, fps: nil).fps == nil, "no rate stays none")
+check(vp(1000, 900, nil, fps: 120, app: false).fps == 120, "a Desktop's rate as it is")
 
 // The scale never under a host's least (0.25): a panel too long to hold keeps that scale.
 let huge = vp(12000, 2000, 1)

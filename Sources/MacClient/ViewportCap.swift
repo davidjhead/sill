@@ -27,10 +27,16 @@ enum ViewportCap {
     /// The longest panel side sent for an app window, in points.
     static let longest: Double = 1100
 
+    /// The most frames a second asked for an app window: the host makes its stage display at the stream's rate, and a
+    /// 2200-point display at 120 Hz still left the virtual machine's screen undrawn and its picture green (14:30:57 to
+    /// 14:31:10 the same day). A trial (David: "Try 60 fps"): whether the rate is what its graphics cannot take.
+    static let appWindowFPS = 60
+
     /// The viewport for a stream view `width` × `height` points: as it is for a Desktop (`appWindow` false) or a window that
-    /// fits; else its panel shrunk to `longest`, and its scale with it if it has one, within what a host takes (ViewportBounds).
+    /// fits (an app window's rate held to `appWindowFPS`); else its panel shrunk to `longest`, and its scale with it if it has one, within what a host takes (ViewportBounds).
     static func viewport(width: Double, height: Double, scale: Double?, fps: Int?, appWindow: Bool) -> Viewport {
         let long = max(width, height)
+        let fps = appWindow ? fps.map { min($0, appWindowFPS) } : fps
         guard appWindow, long > longest else {
             return Viewport(width: width, height: height, scale: scale, fps: fps)
         }
