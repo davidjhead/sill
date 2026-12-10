@@ -11,36 +11,50 @@ func envelope(_ v: Viewport) -> Double { max(v.width, v.height) / 0.5 }
 /// The window's size there (VirtualStage.windowSize): the panel ÷ the scale.
 func window(_ v: Viewport) -> (Double, Double) { (v.width / (v.scale ?? 1), v.height / (v.scale ?? 1)) }
 
-// The Desktop: as it is, however large.
-let desk = ViewportCap.viewport(width: 2560, height: 1440, scale: nil, fps: 120)
-check(desk.width == 2560 && desk.height == 1440 && desk.scale == nil && desk.fps == 120, "the Desktop's viewport as it is: \(desk)")
+func vp(_ w: Double, _ h: Double, _ scale: Double?, fps: Int? = 60, app: Bool = true) -> Viewport {
+    ViewportCap.viewport(width: w, height: h, scale: scale, fps: fps, appWindow: app)
+}
+
+// A Desktop: as it is, however large, with a scale or without.
+let desk = vp(2560, 1440, nil, fps: 120, app: false)
+check(desk.width == 2560 && desk.height == 1440 && desk.scale == nil && desk.fps == 120, "a Desktop's viewport as it is: \(desk)")
+let desk1 = vp(2560, 1440, 1, app: false)
+check(desk1.width == 2560 && desk1.scale == 1, "a Desktop's viewport with a scale, as it is: \(desk1)")
 
 // A window that fits: as it is.
-let small = ViewportCap.viewport(width: 1482, height: 1344, scale: 1, fps: 60)
-check(small.width == 1482 && small.height == 1344 && small.scale == 1, "a window that fits: as it is: \(small)")
-let edge = ViewportCap.viewport(width: 1980, height: 1200, scale: 1, fps: 60)
-check(edge.width == 1980 && edge.scale == 1, "a window of exactly the longest side: as it is")
+let small = vp(1000, 900, 1)
+check(small.width == 1000 && small.height == 900 && small.scale == 1, "a window that fits: as it is: \(small)")
+let edge = vp(ViewportCap.longest, 700, 1)
+check(edge.width == ViewportCap.longest && edge.scale == 1, "a window of exactly the longest side: as it is")
+let smallPick = vp(1000, 900, nil)
+check(smallPick.width == 1000 && smallPick.scale == nil, "a pick's viewport that fits: as it is")
 
 // A large window: its size on the other Mac kept, its display held.
-for (w, h) in [(2100.0, 1300.0), (2560.0, 1400.0), (1400.0, 2400.0), (5120.0, 2800.0), (3000.0, 3000.0)] {
-    let v = ViewportCap.viewport(width: w, height: h, scale: 1, fps: 120)
+for (w, h) in [(1482.0, 1344.0), (2100.0, 1300.0), (1759.0, 2034.0), (1400.0, 2400.0), (3840.0, 2160.0), (3000.0, 3000.0)] {
+    let v = vp(w, h, 1, fps: 120)
     let (ww, wh) = window(v)
     check(abs(ww - w) <= 1.5 && abs(wh - h) <= 1.5, "\(w)×\(h): the window stays \(w)×\(h) there, got \(ww)×\(wh)")
     check(envelope(v) <= ViewportCap.longest / 0.5 + 1, "\(w)×\(h): the display at most \(ViewportCap.longest / 0.5), got \(envelope(v))")
-    check(envelope(v) < 4096, "\(w)×\(h): never the 4096-point square that failed")
+    check(envelope(v) < 2400, "\(w)×\(h): a display the virtual machine made, not one it failed at")
     check(ViewportBounds.refusal(v) == nil, "\(w)×\(h): a viewport a host takes: \(ViewportBounds.refusal(v) ?? "")")
     check(abs(v.width / v.height - w / h) < 0.01, "\(w)×\(h): the panel keeps its shape")
     check(v.fps == 120, "\(w)×\(h): the rate as it was")
+
+    // The pick's viewport, no scale: the panel held all the same, still no scale.
+    let p = vp(w, h, nil, fps: 120)
+    check(p.scale == nil, "\(w)×\(h) picked: still no scale, got \(p.scale.map { "\($0)" } ?? "nil")")
+    check(envelope(p) <= ViewportCap.longest / 0.5 + 1, "\(w)×\(h) picked: the display at most \(ViewportCap.longest / 0.5), got \(envelope(p))")
+    check(abs(p.width / p.height - w / h) < 0.01 && ViewportBounds.refusal(p) == nil, "\(w)×\(h) picked: its shape kept, taken by a host")
 }
 
 // The scale never under a host's least (0.25): a panel too long to hold keeps that scale.
-let huge = ViewportCap.viewport(width: 12000, height: 2000, scale: 1, fps: 60)
+let huge = vp(12000, 2000, 1)
 check(huge.scale == 0.25 && ViewportBounds.refusal(huge) == nil, "a panel past 4 × the longest: scale 0.25, still taken: \(huge)")
 
 // A text scale other than 1 is shrunk by the same factor.
-let half = ViewportCap.viewport(width: 2970, height: 1000, scale: 0.5, fps: 60)
+let half = vp(2000, 1000, 0.5)
 let (hw, _) = window(half)
-check(abs(hw - 5940) <= 3 && max(half.width, half.height) <= ViewportCap.longest, "a scale of 0.5: the window as before (\(hw)), the panel held")
+check(abs(hw - 4000) <= 3 && max(half.width, half.height) <= ViewportCap.longest, "a scale of 0.5: the window as before (\(hw)), the panel held")
 
 print("viewport-cap: \(checks) checks, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

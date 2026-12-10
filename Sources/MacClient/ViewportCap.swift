@@ -13,21 +13,32 @@ import StreamProtocol
 /// display left the virtual machine's screen undrawn until it went.
 ///
 /// The window's size on the other Mac is the panel ÷ the text scale (`VirtualStage.windowSize`), but the display's is the
-/// panel's alone. So a panel longer than `longest` is sent shrunk to it, with the scale shrunk by the same factor: the
-/// window is still this window's size, one of its points to one of ours, and the display is at most `longest` ÷ 0.5 a
-/// side (3960 points for 1980, a size the virtual machine made that day). The Desktop has no scale and is never staged:
-/// it is sent as it is. Pure (Foundation); checked by Tests/checks/viewport-cap.
+/// panel's alone. So an app window's panel longer than `longest` is sent shrunk to it, with the scale shrunk by the same
+/// factor: the window is still this window's size, one of its points to one of ours, and the display at most `longest` ÷ 0.5
+/// a side. A pick's viewport has no scale (the host leaves the window it leaves alone); its panel is held all the same, or
+/// the host stages the picked window on a display of the whole panel ÷ 0.5 (4068 points for a 2034-point window, 13:47:05
+/// the same day, after the cap first went in only for viewports with a scale). The Desktop, a display's, is never staged
+/// and its size is the Virtual Desktop's: sent as it is.
+///
+/// 1100 points (a display of 2200, 4400 pixels a side): the virtual machine made 2220-point displays all afternoon and
+/// failed at 3840 and 4096 (13:46:28, 12:14:26); 1980 was the first cap's. Pure (Foundation); checked by
+/// Tests/checks/viewport-cap.
 enum ViewportCap {
     /// The longest panel side sent for an app window, in points.
-    static let longest: Double = 1980
+    static let longest: Double = 1100
 
-    /// The viewport for a stream view `width` × `height` points: as it is for the Desktop (`scale` nil) or a window that
-    /// fits; else its panel shrunk to `longest` and its scale with it, within what a host takes (ViewportBounds).
-    static func viewport(width: Double, height: Double, scale: Double?, fps: Int?) -> Viewport {
+    /// The viewport for a stream view `width` × `height` points: as it is for a Desktop (`appWindow` false) or a window that
+    /// fits; else its panel shrunk to `longest`, and its scale with it if it has one, within what a host takes (ViewportBounds).
+    static func viewport(width: Double, height: Double, scale: Double?, fps: Int?, appWindow: Bool) -> Viewport {
         let long = max(width, height)
-        guard let scale, long > longest, scale > 0 else {
+        guard appWindow, long > longest else {
             return Viewport(width: width, height: height, scale: scale, fps: fps)
         }
+        guard let scale else {
+            let k = longest / long
+            return Viewport(width: (width * k).rounded(), height: (height * k).rounded(), scale: nil, fps: fps)
+        }
+        guard scale > 0 else { return Viewport(width: width, height: height, scale: scale, fps: fps) }
         let k = max(longest / long, ViewportBounds.scales.lowerBound / scale)
         return Viewport(width: (width * k).rounded(), height: (height * k).rounded(), scale: scale * k, fps: fps)
     }

@@ -4,13 +4,15 @@ import os, subprocess, sys, tempfile
 WT = sys.argv[1]; HERE = os.path.dirname(os.path.abspath(__file__))
 F = os.path.join(WT, "Sources/MacClient/ViewportCap.swift")
 MUTANTS = [
-    ("no cap", "guard let scale, long > longest, scale > 0 else {", "guard let scale, long > 1e9, scale > 0 else {"),
-    ("the Desktop capped too", "        guard let scale, long > longest, scale > 0 else {", "        let scale: Double? = scale ?? 1\n        guard let scale, long > longest, scale > 0 else {"),
+    ("no cap", "guard appWindow, long > longest else {", "guard appWindow, long > 1e9 else {"),
+    ("the Desktop capped too", "guard appWindow, long > longest else {", "guard long > longest else {"),
+    ("a pick's viewport not capped", "            let k = longest / long\n", "            let k = 1.0\n"),
+    ("a pick's viewport given a scale", "height: (height * k).rounded(), scale: nil, fps: fps)", "height: (height * k).rounded(), scale: k, fps: fps)"),
     ("the scale left as it was", "scale: scale * k, fps: fps)", "scale: scale, fps: fps)"),
-    ("the panel left as it was", "Viewport(width: (width * k).rounded(), height: (height * k).rounded()", "Viewport(width: width, height: height"),
+    ("the panel left as it was", "return Viewport(width: (width * k).rounded(), height: (height * k).rounded(), scale: scale * k", "return Viewport(width: width, height: height, scale: scale * k"),
     ("no floor on the scale", "let k = max(longest / long, ViewportBounds.scales.lowerBound / scale)", "let k = longest / long"),
     ("the rate dropped", "scale: scale * k, fps: fps)", "scale: scale * k, fps: nil)"),
-    ("a larger cap", "static let longest: Double = 1980", "static let longest: Double = 2048"),
+    ("the first cap", "static let longest: Double = 1100", "static let longest: Double = 1980"),
 ]
 caught = 0
 for name, old, new in MUTANTS:

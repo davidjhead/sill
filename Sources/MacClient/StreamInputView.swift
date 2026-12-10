@@ -54,6 +54,8 @@ final class StreamInputView: NSView {
     /// The Aa scale for the Mac window (Viewport.scale): nil leaves the Mac window's size alone. Set
     /// by the window manager (StreamWindows), which sends the viewport itself.
     var textScale: Double?
+    /// Whether this view shows an app's window, not a Desktop: its panel is held (ViewportCap). Set with `textScale`.
+    var appWindow = false
     /// Whether a viewport may go now: only from the window the host streams (StreamWindows), since
     /// the host fits the window it streams to the last viewport it was sent.
     var viewportAllowed: () -> Bool = { true }
@@ -183,7 +185,7 @@ final class StreamInputView: NSView {
         guard client.connected, bounds.width > 0, bounds.height > 0 else { return }
         // An app window's panel held so the display the other Mac stages it on stays makeable (ViewportCap).
         client.sendViewport(ViewportCap.viewport(width: Double(bounds.width), height: Double(bounds.height), scale: textScale,
-                                                 fps: StreamClient.wantedFPS(remote: client.awayCapsFrameRate)))
+                                                 fps: StreamClient.wantedFPS(remote: client.awayCapsFrameRate), appWindow: appWindow))
     }
 
     // MARK: Holding input through a switch

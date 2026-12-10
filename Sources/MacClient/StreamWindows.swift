@@ -783,6 +783,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         }
         showing = source
         if case .window = source, display(of: source) == nil { input.textScale = 1 } else { input.textScale = nil }
+        input.appWindow = Self.isAppWindow(source, display: display(of: source))
         if input.superview !== window.container {
             input.removeFromSuperview()
             input.frame = window.container.bounds
@@ -836,6 +837,12 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     /// Asks the host for `source`: the stream view goes into its window (for the pointer's geometry),
     /// a viewport with no scale goes first (the host fits the window it picks to the last viewport,
     /// which was another window's), and the window's own size once the host has switched (`attach`).
+    /// An app's window, which the other Mac stages on a display of its own (ViewportCap); not the Desktop or a display's.
+    private static func isAppWindow(_ source: StreamSource, display: Any?) -> Bool {
+        if case .window = source, display == nil { return true }
+        return false
+    }
+
     private func pick(_ source: StreamSource) {
         windowLog("pick \(source) (window: \(open[source] != nil), active \(client.active))")
         guard let window = open[source] else { return }
@@ -852,6 +859,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         }
         if window.isKeyWindow { window.makeFirstResponder(input) }
         input.textScale = nil
+        input.appWindow = Self.isAppWindow(source, display: display(of: source))
         OpenTiming.picked(source, "(window \(Int(window.frame.width))×\(Int(window.frame.height)))", feed: window.side.feed)
         input.sendViewportNow()
         ask(source)

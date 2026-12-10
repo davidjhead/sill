@@ -156,7 +156,7 @@ One window for everything the other Mac offers, opened on connecting and by Sill
 
 ## Known limitations
 - **Large app windows**: the other Mac shows an app's window on a hidden display of its own, which it
-  makes far larger than the window (built for an iPad). For a window longer than 1980 points, Sill Viewer
+  makes far larger than the window (built for an iPad). For a window longer than 1100 points, Sill Viewer
   asks for a smaller display with the window kept at its size here, so the other Mac (a virtual machine
   especially) can make it. If that Mac still struggles, turn off Virtual Display in Sill there.
 - **Resizing**: after a resize the picture can show black bars for up to about a second while the other
