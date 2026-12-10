@@ -55,6 +55,7 @@ enum AgentHarness {
     private static weak var app: AppDelegate?
     private static var seen = Set<String>()
     private static var openMenu: NSMenu?
+    private static var activity: NSObjectProtocol?
 
     /// Whether this run is the harness's: read once, at launch, before any window.
     static let enabled: Bool = UserDefaults.standard.string(forKey: "SillAgent") != nil
@@ -72,6 +73,9 @@ enum AgentHarness {
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         folder = url
         NSApp.setActivationPolicy(.prohibited)
+        // No App Nap for a run that streams from a real Mac (the VM rig): an app with no window on screen and no
+        // focus was throttled until the host dropped it, "Client not draining for 4 s" (2026-12-10).
+        activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Sill Viewer's harness")
         timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in tick() }
         RunLoop.main.add(timer!, forMode: .common)
         try? Data("ready\n".utf8).write(to: url.appendingPathComponent("ready"))

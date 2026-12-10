@@ -25,8 +25,15 @@ enum DeviceIdentity {
     private static let lock = NSLock()
     private static var cached: RemoteIdentity?
 
+    #if DEBUG
+    /// The virtual machine rig's harness (Scripts/vm-rig.py, `-SillAgentVM`): a key of its own, never the Viewer's, so the
+    /// unsigned test build pairs as its own device and asks for nothing the real app's key holds (2026-12-10).
+    static let vmRigTag = Data("me.saffer.sill.device-key.vm-rig".utf8)
+    #endif
+
     private static var currentTag: Data {
         #if DEBUG
+        if UserDefaults.standard.string(forKey: "SillAgentVM") != nil { return vmRigTag }
         if usesSecureEnclave { return secureEnclaveTag }
         #endif
         return tag

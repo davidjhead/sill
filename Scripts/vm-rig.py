@@ -32,6 +32,7 @@ KEY = os.path.expanduser("~/.ssh/sill-vm")
 USER = os.environ.get("SILL_VM_USER", "david")
 APP = os.environ.get("SILL_VM_APP", "Google Chrome")
 VM_LOG = "~/Library/Logs/Sill/Sill.log"
+PAIRING = os.path.join(ROOT, ".build/vm-rig/pairing.plist")   # the harness's saved VM, after one pairing (its code typed)
 CASES = {   # name: (virtual display, app window fps)
     "vd-off-60": (False, 60), "vd-on-60": (True, 60), "vd-on-120": (True, 120), "vd-off-120": (False, 120),
 }
@@ -112,8 +113,12 @@ def run(out, names):
     os.makedirs(session, exist_ok=True)
     agent_dir = os.path.join(session, "agent")
     env = dict(os.environ); env["SILL_AGENT_VM"] = host
+    # The harness's pairing with the VM, kept between runs (viewer_agent.py wipes the domain for every flow run): the
+    # saved Mac and its pin go back in first; the key is the rig's own (DeviceIdentity.vmRigTag), in the Keychain.
     subprocess.run(["defaults", "delete", "SillClient"], capture_output=True)
-    viewer = subprocess.Popen([agent.VIEWER, "-SillConnect", f"{host}:{port}", "-SillAgent", agent_dir, "-SillAgentVM", host],
+    if os.path.exists(PAIRING): subprocess.run(["defaults", "import", "SillClient", PAIRING], capture_output=True)
+    viewer = subprocess.Popen([agent.VIEWER, "-SillConnect", f"{host}:{port}", "-SillAgent", agent_dir, "-SillAgentVM", host,
+                               "-SillHomeDoor", "paired"],
                               stdout=open(os.path.join(session, "viewer.log"), "w"), stderr=subprocess.STDOUT, env=env, start_new_session=True)
     with open(os.path.join(session, "session.json"), "w") as f:
         json.dump({"host": viewer.pid, "viewer": viewer.pid, "port": port, "agent": agent_dir, "lock": "/dev/null"}, f)
@@ -124,21 +129,31 @@ def run(out, names):
             time.sleep(0.1)
         r = send(session, "wait apps 40")
         if not r.get("ok", True) or not r.get("counts", {}).get("apps"):
-            raise SystemExit(f"no apps from the VM: {json.dumps(r)[:300]}")
+            raise SystemExit(f"no apps from the VM (not paired? the harness's screen: send {session} snap … launcher): {json.dumps(r)[:300]}")
         found_vd = (r.get("stream") or {}).get("virtualDisplay")
         for name in names:
             vd, fps = CASES[name]
             report += [f"## {name}: Virtual Display {'on' if vd else 'off'}, app windows at most {fps} fps", ""]
-            print(f"== {name}")
+            print(f"== {name}", flush=True)
             start = log_lines(host)
             send(session, f"hostsetting virtualdisplay {'on' if vd else 'off'}")
             send(session, f"appfps {fps}")
             time.sleep(2)
-            steps = [("open", f"click app {APP}"), ("large", "view size 1800 1300"), ("close", "close"), ("reopen", f"click app {APP}"),
-                     ("close again", "close")]
+            # Opened from its window's tile, found by a search (an app's own tile below the fold has no frame to click,
+            # and a running app's tile does not stream it): the first open window the search leaves, at its top left.
+            steps = [("open", "OPEN"), ("large", "view size 1800 1300"), ("close", "close"), ("reopen", "OPEN"),
+                     ("soak 20s", "SOAK"), ("soak 40s", "SOAK"), ("soak 60s", "SOAK"), ("close again", "close")]
             for i, (label, command) in enumerate(steps):
-                r = send(session, command)
-                if label in ("open", "reopen"): send(session, "wait stream 20")
+                if command == "OPEN":
+                    if send(session, "state").get("query") != APP:   # the search keeps its text after a close
+                        send(session, "click 770 34 launcher"); send(session, f"type {APP}")
+                    time.sleep(1)
+                    r = send(session, "click 338 165 launcher")
+                    send(session, "wait stream 20")
+                elif command == "SOAK":
+                    r = {"ok": True}; time.sleep(14)
+                else:
+                    r = send(session, command)
                 time.sleep(6)
                 w = stream_window(send(session, "state"))
                 pic = send(session, "picture") if w else {"window": False}
@@ -148,7 +163,7 @@ def run(out, names):
                            + (" **BROKEN (green)**" if pic.get("broken") else "") + (" (flat)" if pic.get("flat") else "")
                            if pic.get("frame") else "none")
                         + f"; VM screen: {shot}" + ("" if r.get("ok", True) else f"; command failed: {r.get('error')}"))
-                print(line); report.append(line)
+                print(line, flush=True); report.append(line)
             report += ["", "VM log:", "```"] + log_since(host, start)[-40:] + ["```", ""]
         if found_vd is not None: send(session, f"hostsetting virtualdisplay {'on' if found_vd else 'off'}")
     finally:
@@ -156,6 +171,7 @@ def run(out, names):
         except Exception: pass
         time.sleep(1)
         if viewer.poll() is None: viewer.terminate()
+        subprocess.run(["defaults", "export", "SillClient", PAIRING], capture_output=True)
         subprocess.run(["defaults", "delete", "SillClient"], capture_output=True)
     with open(os.path.join(out, "report.md"), "w") as f: f.write("\n".join(report) + "\n")
     print(f"report: {out}/report.md")
