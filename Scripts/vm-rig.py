@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""TEST ONLY: Sill Viewer's harness against David's own virtual machine (David, 2026-12-10: "Yes, build it").
+
+    Scripts/vm-rig.py check                    the VM found, SSH and its screen capture working, Sill's log readable
+    Scripts/vm-rig.py run [OUT] [--cases ...]  the matrix; a report in OUT (.build/vm-rig/<time>) and on stdout
+
+The one exception to the harness's loopback rule (CLAUDE.md, "Build and run"; AgentHarness `vmAllowed`): the debug
+Viewer dials the Sill of the virtual machine "David's Virtual Machine" on this Mac, found by Bonjour here and named to the
+harness twice (`-SillAgentVM` and `SILL_AGENT_VM`). It drives nothing else: no other Mac, no saved Mac, no host of this
+Mac's. The VM is reached over SSH with ~/.ssh/sill-vm, as SILL_VM_USER (default david), to read its Sill.log and to take
+pictures of its screen (`screencapture`, which needs Screen Recording for sshd-keygen-wrapper in the VM).
+
+A case: the VM's Virtual Display setting, and the most frames a second an app window asks (`appfps`). In each, the app
+(Google Chrome) is opened from the launcher, its window resized large, closed and opened again; after each step the
+picture is measured (`picture`: decoder green, flatness) and the VM's screen captured. The report gives each step's
+picture, the VM's screenshots, and the Sill.log lines about its displays. Is the VM's screen broken? Look at the
+screenshots: no check here reads them.
+
+Leaves the VM's Virtual Display as it found it. Needs `swift build` (debug). The real Sill Viewer may stay open; the
+harness is a second device, with its own defaults domain (`SillClient`, wiped).
+"""
+import json, os, re, subprocess, sys, time
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(ROOT, "Scripts"))
+import importlib.util
+spec = importlib.util.spec_from_file_location("viewer_agent", os.path.join(ROOT, "Scripts/viewer_agent.py"))
+agent = importlib.util.module_from_spec(spec); spec.loader.exec_module(agent)
+
+VM_NAME = "David’s Virtual Machine"
+KEY = os.path.expanduser("~/.ssh/sill-vm")
+USER = os.environ.get("SILL_VM_USER", "david")
+APP = os.environ.get("SILL_VM_APP", "Google Chrome")
+VM_LOG = "~/Library/Logs/Sill/Sill.log"
+CASES = {   # name: (virtual display, app window fps)
+    "vd-off-60": (False, 60), "vd-on-60": (True, 60), "vd-on-120": (True, 120), "vd-off-120": (False, 120),
+}
+
+
+def resolve():
+    """The VM's Sill, host and port, from Bonjour on this Mac."""
+    p = subprocess.Popen(["dns-sd", "-L", VM_NAME, "_sill._tcp", "local."], stdout=subprocess.PIPE, text=True)
+    end = time.time() + 6
+    found = None
+    while time.time() < end and found is None:
+        line = p.stdout.readline()
+        m = re.search(r"can be reached at (\S+?)\.?:(\d+)", line)
+        if m: found = (m.group(1).rstrip("."), m.group(2))
+    p.kill()
+    if not found: raise SystemExit(f"no Sill found as “{VM_NAME}”: is the VM running Sill?")
+    return found
+
+
+def ssh(host, command, timeout=30):
+    r = subprocess.run(["ssh", "-i", KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=accept-new",
+                        f"{USER}@{host}", command], capture_output=True, text=True, timeout=timeout)
+    return r.returncode, r.stdout, r.stderr
+
+
+def screenshot(host, path):
+    code, _, err = ssh(host, "screencapture -x -t png /tmp/sill-rig.png")
+    if code != 0: return f"screencapture failed: {err.strip()[:200]}"
+    r = subprocess.run(["scp", "-i", KEY, "-o", "BatchMode=yes", f"{USER}@{host}:/tmp/sill-rig.png", path], capture_output=True, text=True)
+    if r.returncode != 0: return f"scp failed: {r.stderr.strip()[:200]}"
+    subprocess.run(["sips", "-Z", "1400", path], capture_output=True)   # small enough to read
+    return path
+
+
+def log_lines(host):
+    code, out, _ = ssh(host, f"wc -l < {VM_LOG}")
+    return int(out.strip()) if code == 0 and out.strip().isdigit() else 0
+
+
+def log_since(host, start):
+    pattern = "Virtual display|virtual display|fallback|Encoder|encoder|Streaming |insists|Restored|Removed|Locked|Settings:|not at"
+    _, out, _ = ssh(host, f"tail -n +{start + 1} {VM_LOG} | grep -E '{pattern}' | cut -c1-220")
+    return out.strip().splitlines()
+
+
+def check():
+    host, port = resolve()
+    print(f"Sill on the VM: {host}:{port}")
+    code, out, err = ssh(host, "sw_vers -productVersion; whoami")
+    if code != 0:
+        raise SystemExit(f"SSH to {USER}@{host} failed: {err.strip()}\n  In the VM: System Settings › General › Sharing › Remote Login on, and\n"
+                         f"  {open(KEY + '.pub').read().strip()}\n  in ~/.ssh/authorized_keys (or SILL_VM_USER=<name> if not {USER}).")
+    print(f"SSH: macOS {out.split()[0]} as {out.split()[1]}")
+    n = log_lines(host)
+    print(f"Sill.log: {n} lines" if n else f"Sill.log: not found at {VM_LOG}")
+    os.makedirs(os.path.join(ROOT, ".build/vm-rig"), exist_ok=True)
+    shot = screenshot(host, os.path.join(ROOT, ".build/vm-rig/check.png"))
+    print(f"Screen capture: {shot}")
+    return host, port
+
+
+def send(out, line, timeout=60):
+    r = agent.send(out, line, timeout)
+    return r
+
+
+def stream_window(state):
+    ws = state.get("streamWindows") or []
+    return next((w for w in ws if not w.get("desktop")), None)
+
+
+def run(out, names):
+    host, port = check()
+    os.makedirs(out, exist_ok=True)
+    if not os.path.exists(agent.VIEWER): raise SystemExit("missing the debug Viewer: swift build first")
+    report = [f"# VM rig, {time.strftime('%Y-%m-%d %H:%M')}", f"Sill on {host}:{port}, app {APP}", ""]
+    session = os.path.join(out, "session")
+    os.makedirs(session, exist_ok=True)
+    agent_dir = os.path.join(session, "agent")
+    env = dict(os.environ); env["SILL_AGENT_VM"] = host
+    subprocess.run(["defaults", "delete", "SillClient"], capture_output=True)
+    viewer = subprocess.Popen([agent.VIEWER, "-SillConnect", f"{host}:{port}", "-SillAgent", agent_dir, "-SillAgentVM", host],
+                              stdout=open(os.path.join(session, "viewer.log"), "w"), stderr=subprocess.STDOUT, env=env, start_new_session=True)
+    with open(os.path.join(session, "session.json"), "w") as f:
+        json.dump({"host": viewer.pid, "viewer": viewer.pid, "port": port, "agent": agent_dir, "lock": "/dev/null"}, f)
+    try:
+        for _ in range(150):
+            if os.path.exists(os.path.join(agent_dir, "ready")): break
+            if viewer.poll() is not None: raise SystemExit(f"the Viewer quit ({session}/viewer.log)")
+            time.sleep(0.1)
+        r = send(session, "wait apps 40")
+        if not r.get("ok", True) or not r.get("counts", {}).get("apps"):
+            raise SystemExit(f"no apps from the VM: {json.dumps(r)[:300]}")
+        found_vd = (r.get("stream") or {}).get("virtualDisplay")
+        for name in names:
+            vd, fps = CASES[name]
+            report += [f"## {name}: Virtual Display {'on' if vd else 'off'}, app windows at most {fps} fps", ""]
+            print(f"== {name}")
+            start = log_lines(host)
+            send(session, f"hostsetting virtualdisplay {'on' if vd else 'off'}")
+            send(session, f"appfps {fps}")
+            time.sleep(2)
+            steps = [("open", f"click app {APP}"), ("large", "view size 1800 1300"), ("close", "close"), ("reopen", f"click app {APP}"),
+                     ("close again", "close")]
+            for i, (label, command) in enumerate(steps):
+                r = send(session, command)
+                if label in ("open", "reopen"): send(session, "wait stream 20")
+                time.sleep(6)
+                w = stream_window(send(session, "state"))
+                pic = send(session, "picture") if w else {"window": False}
+                shot = screenshot(host, os.path.join(out, f"{name}-{i}-{label.replace(' ', '-')}.png"))
+                line = (f"- {label}: window {w.get('points') if w else 'none'}, picture "
+                        + (f"{pic.get('width')}×{pic.get('height')} green {pic.get('green')} spread {pic.get('lumaSpread')}"
+                           + (" **BROKEN (green)**" if pic.get("broken") else "") + (" (flat)" if pic.get("flat") else "")
+                           if pic.get("frame") else "none")
+                        + f"; VM screen: {shot}" + ("" if r.get("ok", True) else f"; command failed: {r.get('error')}"))
+                print(line); report.append(line)
+            report += ["", "VM log:", "```"] + log_since(host, start)[-40:] + ["```", ""]
+        if found_vd is not None: send(session, f"hostsetting virtualdisplay {'on' if found_vd else 'off'}")
+    finally:
+        try: send(session, "quit", 5)
+        except Exception: pass
+        time.sleep(1)
+        if viewer.poll() is None: viewer.terminate()
+        subprocess.run(["defaults", "delete", "SillClient"], capture_output=True)
+    with open(os.path.join(out, "report.md"), "w") as f: f.write("\n".join(report) + "\n")
+    print(f"report: {out}/report.md")
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if not a or a[0] not in ("check", "run"): raise SystemExit(__doc__)
+    if a[0] == "check": check()
+    else:
+        names = list(CASES)
+        if "--cases" in a: names = a[a.index("--cases") + 1:]; a = a[:a.index("--cases")]
+        bad = [n for n in names if n not in CASES]
+        if bad: raise SystemExit(f"unknown cases {bad}; known: {list(CASES)}")
+        run(a[1] if len(a) > 1 else os.path.join(ROOT, ".build/vm-rig", time.strftime("%Y%m%d-%H%M%S")), names)

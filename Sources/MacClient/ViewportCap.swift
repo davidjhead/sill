@@ -30,7 +30,8 @@ enum ViewportCap {
     /// The most frames a second asked for an app window: the host makes its stage display at the stream's rate, and a
     /// 2200-point display at 120 Hz still left the virtual machine's screen undrawn and its picture green (14:30:57 to
     /// 14:31:10 the same day). A trial (David: "Try 60 fps"): whether the rate is what its graphics cannot take.
-    static let appWindowFPS = 60
+    /// A `var` for the virtual machine rig's matrix only (AgentHarness `appfps`, DEBUG); the app never changes it.
+    nonisolated(unsafe) static var appWindowFPS = 60
 
     /// The viewport for a stream view `width` × `height` points: as it is for a Desktop (`appWindow` false) or a window that
     /// fits (an app window's rate held to `appWindowFPS`); else its panel shrunk to `longest`, and its scale with it if it has one, within what a host takes (ViewportBounds).

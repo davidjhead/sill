@@ -47,6 +47,9 @@ for (w, h) in [(1482.0, 1344.0), (2100.0, 1300.0), (1759.0, 2034.0), (1400.0, 24
     check(abs(p.width / p.height - w / h) < 0.01 && ViewportBounds.refusal(p) == nil, "\(w)×\(h) picked: its shape kept, taken by a host")
 }
 
+// 60, not the 120 a ProMotion screen asks: the host makes the stage display at the stream's rate.
+check(ViewportCap.appWindowFPS == 60 && vp(1000, 900, 1, fps: 120).fps == 60, "an app window asks at most 60 fps")
+
 // The rate: an app window's held, whatever its size; a Desktop's as it is; a lower one and none kept.
 check(vp(1000, 900, 1, fps: 120).fps == ViewportCap.appWindowFPS, "a window that fits: its rate held too")
 check(vp(1000, 900, nil, fps: 120).fps == ViewportCap.appWindowFPS, "a pick's viewport: its rate held too")

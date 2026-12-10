@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import CoreImage
 import StreamProtocol
 
 /// DEBUG `-SillAgent <folder>`, with `-SillConnect` to a test host on this Mac's loopback: an agent
@@ -41,7 +42,13 @@ import StreamProtocol
 ///   linkwarning behind|clear   the other Mac's link report faked: can't carry Extreme, or keeping up
 ///   statusmenu favourites|recent <title>   an item of the menu bar menu's Favourites or Recent chosen
 ///   fakemacs              sample Mac rows for the welcome page and the switcher
+///   picture [window]      the frame a stream window shows: size, mean luma, its spread, the share of decoder green
+///   appfps <n>            the most frames a second an app window's viewport asks (ViewportCap), for the rig
+///   hostsetting virtualdisplay on|off | maxfps <n>   the other Mac's setting, as the Settings panel changes it
 ///   quit
+///
+/// `-SillAgentVM <address>` with `SILL_AGENT_VM=<address>`, both the address `-SillConnect` dials, opens one exception
+/// to loopback: this Mac's own virtual machine's Sill (Scripts/vm-rig.py, David's rig, 2026-12-10).
 enum AgentHarness {
     private static var folder: URL?
     private static var timer: Timer?
@@ -56,7 +63,7 @@ enum AgentHarness {
         guard let path = UserDefaults.standard.string(forKey: "SillAgent") else { return }
         let address = UserDefaults.standard.string(forKey: "SillConnect") ?? ""
         let host = address.hasPrefix("[") ? String(address.dropFirst().prefix { $0 != "]" }) : String(address.split(separator: ":").first ?? "")
-        guard ["127.0.0.1", "::1", "localhost"].contains(host) else {
+        guard ["127.0.0.1", "::1", "localhost"].contains(host) || vmAllowed(host) else {
             FileHandle.standardError.write(Data("agent: refused: -SillAgent needs -SillConnect to a test host on this Mac's loopback\n".utf8))
             exit(2)
         }
@@ -69,6 +76,48 @@ enum AgentHarness {
         RunLoop.main.add(timer!, forMode: .common)
         try? Data("ready\n".utf8).write(to: url.appendingPathComponent("ready"))
         FileHandle.standardError.write(Data("agent: listening in \(path)\n".utf8))
+    }
+
+    /// The one exception to loopback (David, 2026-12-10: "Yes, build it", the rig for his virtual machine): a host this
+    /// Mac's own virtual machine runs, named twice, by `-SillAgentVM` and by `SILL_AGENT_VM` in the environment, both the
+    /// address `-SillConnect` dials (Scripts/vm-rig.py sets them, and only for the VM it resolved). Nothing else opens it.
+    private static func vmAllowed(_ host: String) -> Bool {
+        guard !host.isEmpty, let named = UserDefaults.standard.string(forKey: "SillAgentVM"),
+              let env = ProcessInfo.processInfo.environment["SILL_AGENT_VM"] else { return false }
+        return named == host && env == host
+    }
+
+    /// The picture a stream window shows now, measured from the frame its layer displays (macOS 14.4): its size, mean
+    /// colour, how much of it is the green a decoder draws from empty data (luma and chroma near zero), and how flat it
+    /// is. A broken stage display on the other Mac streams green (2026-12-10).
+    static func pictureStats(_ w: StreamWindow) -> [String: Any] {
+        guard #available(macOS 14.4, *) else { return ["error": "needs macOS 14.4"] }
+        guard let pb = w.side.feed.layer.sampleBufferRenderer.displayedPixelBuffer() else { return ["frame": false] }
+        // Through Core Image, scaled to a small grid: the decoder's buffers can be in a compressed layout whose bytes
+        // cannot be read directly (a direct read faulted, 2026-12-10).
+        let width = CVPixelBufferGetWidth(pb), height = CVPixelBufferGetHeight(pb)
+        let format = CVPixelBufferGetPixelFormatType(pb)
+        let grid = 32
+        let image = CIImage(cvPixelBuffer: pb)
+        let scaled = image.transformed(by: CGAffineTransform(scaleX: CGFloat(grid) / image.extent.width, y: CGFloat(grid) / image.extent.height))
+        var rgba = [UInt8](repeating: 0, count: grid * grid * 4)
+        CIContext(options: [.workingColorSpace: NSNull()]).render(scaled, toBitmap: &rgba, rowBytes: grid * 4,
+                                                                 bounds: CGRect(x: 0, y: 0, width: grid, height: grid), format: .RGBA8, colorSpace: nil)
+        var samples: [(y: Double, cb: Double, cr: Double)] = []
+        for i in stride(from: 0, to: rgba.count, by: 4) {
+            let r = Double(rgba[i]), g = Double(rgba[i + 1]), b = Double(rgba[i + 2])
+            let luma = 0.299 * r + 0.587 * g + 0.114 * b
+            samples.append((luma, 128 + (b - luma) * 0.564, 128 + (r - luma) * 0.713))
+        }
+        guard !samples.isEmpty else { return ["frame": true, "error": "unreadable format \(format)"] }
+        _ = format
+        let n = Double(samples.count)
+        let mean = samples.reduce(0) { $0 + $1.y } / n
+        let spread = (samples.reduce(0) { $0 + ($1.y - mean) * ($1.y - mean) } / n).squareRoot()
+        // The decoder's green: Cb and Cr far under the middle (128), as empty data (all zeros) decodes, about (0, 135, 0).
+        let green = Double(samples.filter { $0.cb < 90 && $0.cr < 90 }.count) / n
+        return ["frame": true, "width": width, "height": height, "meanLuma": Int(mean), "lumaSpread": Int(spread),
+                "green": (green * 100).rounded() / 100, "flat": spread < 4, "broken": green > 0.5]
     }
 
     private static func tick() {
@@ -227,6 +276,31 @@ enum AgentHarness {
                 ?? NSApp.orderedWindows.first { $0 is StreamWindow && $0.isVisible }
             guard let w = target as? StreamWindow, let bar = w.toolbarController else { return fail("no stream window") }
             guard bar.pressForTest(words[1]) else { return fail("no toolbar button “\(words[1])”") }
+            settle { ok(state(app)) }
+        case "picture":
+            // picture [window]: the frame a stream window shows now (pictureStats), the frontmost when none is named.
+            let named = words.count > 1 ? words[1...].joined(separator: " ") : nil
+            let target = named.flatMap { n in NSApp.windows.first { $0 is StreamWindow && $0.title == n } }
+                ?? NSApp.orderedWindows.first { $0 is StreamWindow && $0.isVisible }
+            guard let w = target as? StreamWindow else { return fail("no stream window") }
+            ok(pictureStats(w))
+        case "appfps":
+            // appfps <n>: the most frames a second an app window's viewport asks (ViewportCap.appWindowFPS), for the rig's
+            // matrix; the next viewport carries it.
+            guard let fps = words.dropFirst().first.flatMap({ Int($0) }), fps > 0 else { return fail("appfps <n>") }
+            ViewportCap.appWindowFPS = fps
+            ok(["appWindowFPS": fps])
+        case "hostsetting":
+            // hostsetting virtualdisplay on|off | maxfps <n>: the other Mac's setting changed as the Settings panel does.
+            guard words.count >= 3 else { return fail("hostsetting virtualdisplay on|off | maxfps <n>") }
+            let client = app.client
+            switch words[1] {
+            case "virtualdisplay": client.changeSettings(HostSettingsChange(virtualDisplay: words[2] == "on"))
+            case "maxfps":
+                guard let fps = Int(words[2]) else { return fail("maxfps <n>") }
+                client.changeSettings(HostSettingsChange(maxFPS: fps))
+            default: return fail("hostsetting virtualdisplay on|off | maxfps <n>")
+            }
             settle { ok(state(app)) }
         case "close":
             // close [window]: a stream window closed as its close button does (performClose, so
@@ -387,7 +461,7 @@ enum AgentHarness {
             "locked": client.lockWhy.map { "\($0)" } ?? "",
             "macID": client.session?.macID ?? "",
             "active": "\(client.active)",
-            "stream": ["bitrate": client.settings.displayed?.bitrate ?? 0, "maxFPS": client.settings.displayed?.maxFPS ?? 0,
+            "stream": ["bitrate": client.settings.displayed?.bitrate ?? 0, "maxFPS": client.settings.displayed?.maxFPS ?? 0, "virtualDisplay": client.settings.displayed?.virtualDisplay ?? false,
                        "resolution": client.settings.displayed.map { LauncherView.scaleName($0.captureScale) } ?? ""],
             "linkWarning": LinkWarning.callout(client).map { ["text": $0.text, "button": $0.button?.title ?? ""] } ?? ["text": "", "button": ""],
             "sound": ["sendAudio": client.settings.displayed?.sendAudio.map { $0 ? "on" : "off" } ?? "none",
