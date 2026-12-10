@@ -1,17 +1,20 @@
 import Foundation
 
-/// Kind 32, both ways: the clipboard (docs/clipboard-plan.md). Generation 1 is text,
-/// generation 2 also handles images; the rules are ClipboardPolicy's.
+/// Kind 32, both ways: the clipboard (docs/clipboard-plan.md). Text (`WindowList.clipboard` 1), and an
+/// image too between peers that both said generation 2 (`clipboard` 2, `"accepts":2`); the rules are
+/// ClipboardPolicy's.
 ///
 /// - Device → host, only to a host whose window list says `clipboard` 1 or more: any kind 32
-///   subscribes the connection to the Mac's copies (an empty one, `{}`, is what a device sends at
-///   connect while its Share Clipboard is on); `text` also becomes the Mac's clipboard; `stop: true`
-///   ends the subscription (the device's switch went off) and wins over anything else in it.
+///   subscribes the connection to the Mac's copies (an empty one, `{}`, or `{"accepts":2}` with the
+///   device's Include Images on, is what a device sends at connect while its Share Clipboard is on);
+///   `text` also becomes the Mac's clipboard, and `image` too, only to a host whose list says 2;
+///   `stop: true` ends the subscription (the device's switch went off) and wins over anything else in it.
 /// - Host → device, only to a connection that subscribed: `text`, copied on the Mac, or sent by
 ///   another device. A subscription says what the device takes, and `{}` is text alone: a host sends
-///   `image` only to a connection whose subscription carries a later field saying it takes images
-///   (for example `"accepts":2`, the generation), never to one that sent `{}`, which drops it
-///   (`accepts: 2` opts into images).
+///   `image` only to a connection whose last subscription said `"accepts":2` or more, never to one that
+///   sent `{}`, which drops it (found in review: #66's host sends an image to every subscriber; as it
+///   rebases it follows this). A Paste (`text` or `image`, no `accepts`) leaves what the subscription
+///   said as it was (ClipboardPolicy.subscriberTakesImages).
 ///
 /// HostSettings.swift's rules apply: JSON; every field optional and left out when nil, so `{}` is a
 /// subscription; fields added later are optional. Pull request #66 (a Mac client) uses this number
@@ -19,18 +22,33 @@ import Foundation
 public struct Clipboard: Codable, Hashable, Sendable {
     /// The text: at most `maxTextBytes` of UTF-8, never empty when sent.
     public var text: String?
-    /// Generation 2: an image, PNG or JPEG. A text-only host ignores it; a host sends it only to a device
-    /// whose subscription said it takes images, never to one that subscribed with `{}`.
+    /// Generation 2 (`clipboard` 2): an image, PNG or JPEG (#66's shape), at most `maxImageBytes`
+    /// (ClipboardPolicy.awayImageBytes from a sender away from home). A host of generation 1 ignores it,
+    /// and a device sends none to it; a host sends it only to a device whose subscription said `accepts`
+    /// 2, never to one that subscribed with `{}`.
     public var image: Data?
     /// Device → host: true, this device's Share Clipboard went off; the host sends it nothing more
     /// until its next kind 32. Never from a host.
     public var stop: Bool?
-
-    /// Device → host: the generation this connection takes; nil means text alone.
+    /// Device → host, on a subscription: the generation this device takes, 2 for images too (its
+    /// Include Images on). Left out of a subscription (generation 1's `{}`), the host sends it text alone;
+    /// left out of a Paste, what it said before stands.
     public var accepts: Int?
 
     public init(text: String? = nil, image: Data? = nil, stop: Bool? = nil, accepts: Int? = nil) {
         self.text = text; self.image = image; self.stop = stop; self.accepts = accepts
+    }
+
+    /// The most image either way: 8 MiB of PNG or JPEG; a bigger copy is re-encoded to fit
+    /// (ClipboardImage.fitted). Its base64 JSON keeps to `StreamMessage.maxClipboardPayload`. #300 cites a
+    /// decision of Noah's of 2026-11-02 for it, of which no record was found: for him to confirm.
+    public static let maxImageBytes = 8 << 20
+
+    /// "public.png" or "public.jpeg" by the image's first bytes, else nil: what either side takes.
+    public static func imageType(_ data: Data) -> String? {
+        if data.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) { return "public.png" }
+        if data.starts(with: [0xFF, 0xD8, 0xFF]) { return "public.jpeg" }
+        return nil
     }
 
     /// The most text either way: 256 KB of UTF-8 (262,144 bytes). The whole message's JSON also
@@ -39,19 +57,4 @@ public struct Clipboard: Codable, Hashable, Sendable {
     /// `maxOtherHostPayload`): JSON writes a control character as six bytes, so 256 KB of text can
     /// be more than 1 MiB as JSON, and then it is not sent.
     public static let maxTextBytes = 256 * 1024
-    /// Image bytes before base64, leaving space for text and JSON under the shared 1 MiB cap.
-    public static let maxImageFromDevice = 600_000
-    public static let maxImageFromHost = 600_000
-    public static let messageFromDevice = ClipboardPolicy.maxPayload
-    public static let messageFromHost = ClipboardPolicy.maxPayload
-
-    /// Whole when it fits the policy and wire caps, otherwise text alone when that fits.
-    public func payload(within limit: Int) -> Data? {
-        guard text == nil || text!.utf8.count <= Self.maxTextBytes else { return nil }
-        let cap = min(limit, ClipboardPolicy.maxPayload)
-        let whole = Wire.encode(self)
-        if !whole.isEmpty, whole.count <= cap { return whole }
-        guard image != nil, let text, let fallback = ClipboardPolicy.payload(text: text), fallback.count <= cap else { return nil }
-        return fallback
-    }
 }

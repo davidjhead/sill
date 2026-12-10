@@ -785,6 +785,16 @@ struct LauncherView: View, Equatable {
         .buttonStyle(LauncherTileStyle())
         .help(a.name)
         .modifier(AppMenu(app: a, actions: actions))
+        #if DEBUG
+        .background(GeometryReader { g in
+            // The agent harness's `click app <name>`: where this tile is now, so a flow names an app rather than a
+            // place in a grid that holds whatever apps the test host's Mac has.
+            Color.clear
+                .onAppear { LauncherTileFrames.note(a.name, g.frame(in: .global)) }
+                .onChange(of: g.frame(in: .global)) { old, new in LauncherTileFrames.move(a.name, from: old, to: new) }
+                .onDisappear { LauncherTileFrames.forget(a.name, g.frame(in: .global)) }
+        })
+        #endif
     }
 
     /// Under an app's name: green (the Connected dot's) when a window of it is open here, a plain dot
@@ -1004,3 +1014,28 @@ struct LauncherTileStyle: ButtonStyle {
         }
     }
 }
+
+#if DEBUG
+/// Every app tile's frame in the launcher window, from its top-left, by app name (the agent harness's `click app`).
+/// An app shown twice (Favourites and All Apps) has both; the harness takes the lowest, All Apps'. Main thread.
+enum LauncherTileFrames {
+    private(set) static var frames: [String: [CGRect]] = [:]
+    static func note(_ name: String, _ frame: CGRect) {
+        forget(name, frame)
+        frames[name, default: []].append(frame)
+    }
+    /// A tile that moved (the sidebar hidden, a favourite added above it): its old frame replaced.
+    static func move(_ name: String, from old: CGRect, to new: CGRect) {
+        forget(name, old)
+        note(name, new)
+    }
+    static func forget(_ name: String, _ frame: CGRect) {
+        frames[name]?.removeAll { abs($0.minX - frame.minX) <= 1 && abs($0.minY - frame.minY) <= 1 }
+    }
+    /// The middle of `name`'s tile in All Apps (the lowest one shown), nil when no tile of it shows.
+    static func centre(_ name: String) -> CGPoint? {
+        let match = frames.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
+        return match?.max { $0.minY < $1.minY }.map { CGPoint(x: $0.midX, y: $0.midY) }
+    }
+}
+#endif

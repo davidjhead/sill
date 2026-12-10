@@ -101,36 +101,10 @@ public enum AudioPacket {
     }
 }
 
-/// A part of a dropped file (kind 34): the transfer's ID (UInt32 BE), the file's name (UInt16 BE
-/// length, then UTF-8), its whole size and this part's offset (UInt64 BE each), then the bytes.
-/// Parts come in order, each under the host's 1 MB limit for a device's message.
-public enum FileChunk {
-    public static let maxBytes = 512 * 1024
+/// A part of a dropped file (kind 34): upstream's FileChunk (Files.swift), whose layout is #66's byte for byte.
+extension FileChunk {
     /// The most a drop sends in all.
     public static let maxTotal: UInt64 = 512 * 1024 * 1024   // what a drop may queue on the connection
-
-    public static func pack(id: UInt32, name: String, total: UInt64, offset: UInt64, bytes: Data) -> Data {
-        let n = Data(name.utf8.prefix(1024))
-        var d = Data(capacity: 22 + n.count + bytes.count)
-        d.appendBigEndian(id)
-        d.appendBigEndian(UInt16(n.count))
-        d.append(n)
-        d.appendBigEndian(total)
-        d.appendBigEndian(offset)
-        d.append(bytes)
-        return d
-    }
-
-    public static func unpack(_ d: Data) -> (id: UInt32, name: String, total: UInt64, offset: UInt64, bytes: Data)? {
-        guard d.count >= 6 else { return nil }
-        let id = d.readBigEndian(UInt32.self, at: 0)
-        let n = Int(d.readBigEndian(UInt16.self, at: 4))
-        guard d.count >= 6 + n + 16, let name = String(data: d.subdata(in: (d.startIndex + 6)..<(d.startIndex + 6 + n)), encoding: .utf8)
-        else { return nil }
-        let total = d.readBigEndian(UInt64.self, at: 6 + n)
-        let offset = d.readBigEndian(UInt64.self, at: 14 + n)
-        return (id, name, total, offset, d.subdata(in: (d.startIndex + 22 + n)..<d.endIndex))
-    }
 }
 
 /// Files the device sent (kind 34, by ID) dropped on the picture at (x, y), fractions of the
@@ -267,42 +241,7 @@ public enum FolderZip {
 }
 #endif
 
-#if canImport(ImageIO)
-import ImageIO
-import CoreGraphics
-
-/// A clipboard image made to fit a message: as it is when small enough, else JPEG at 0.85, halved
-/// in size until it fits (at most four times); nil when it never does or is not an image.
-public enum ClipboardImage {
-    public static func fit(_ data: Data, limit: Int) -> Data? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0 else { return nil }
-        let type = CGImageSourceGetType(source) as String?
-        if data.count <= limit, type == "public.png" || type == "public.jpeg" { return data }
-        guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
-        var width = image.width, height = image.height
-        for _ in 0..<5 {
-            guard let scaled = scale(image, width: width, height: height) else { return nil }
-            let out = NSMutableData()
-            guard let dest = CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil) else { return nil }
-            CGImageDestinationAddImage(dest, scaled, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
-            guard CGImageDestinationFinalize(dest) else { return nil }
-            if out.length <= limit { return out as Data }
-            width /= 2; height /= 2
-            guard width >= 16, height >= 16 else { return nil }
-        }
-        return nil
-    }
-
-    private static func scale(_ image: CGImage, width: Int, height: Int) -> CGImage? {
-        if width == image.width && height == image.height { return image }
-        guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        ctx.interpolationQuality = .high
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        return ctx.makeImage()
-    }
-}
-#endif
+// A clipboard image is fitted by upstream's ClipboardImage (ClipboardImage.swift) since 0.7.0's merge.
 
 #if canImport(AppKit)
 import AppKit
@@ -352,7 +291,7 @@ public enum ClipboardPasteboard {
             guard ClipboardPolicy.viewerMayRead(access: access) else { return Clipboard() }
             if let data = board.data(forType: type) {
                 guard ClipboardPolicy.viewerMayRead(access: access) else { return Clipboard() }
-                image = ClipboardImage.fit(data, limit: imageLimit)
+                image = ClipboardImage.fitted(data, max: imageLimit)
                 break
             }
         }

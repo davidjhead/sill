@@ -2,7 +2,7 @@
 # favourites left as they were (the runner's rule). Snapshots of each for a look.
 wait apps 30
 expect theme == midnight
-rightclick 273 430
+rightclick app Calculator
 choose Add to Favourites
 snap theme-midnight.png
 click 110 487

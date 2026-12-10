@@ -17,6 +17,7 @@ import StreamProtocol
 ///   tree [launcher|key]   a window's accessibility tree: role, label, value, frame
 ///   click|rightclick|hover <x> <y> [window]   at points from the window's top-left, as `snap` draws it;
 ///                         a right-click answers with its menu's items, then `choose <item>` or `key esc`
+///   click|rightclick|hover app <name>   the launcher's tile of that app, wherever it is
 ///   choose <item>         an item of the menu a right-click opened
 ///   scroll <x> <y> <dy>   a scroll there, dy points (positive: down)
 ///   press <label>         an AppKit-backed control by its accessibility label (SwiftUI's own are not reached)
@@ -109,8 +110,16 @@ enum AgentHarness {
             if perform(element, .press) { return settle { ok() } }
             fail("“\(rest)” does not press")
         case "click", "rightclick", "hover":
-            // x y in points from the window's top-left, as `snap` draws it.
-            guard words.count >= 3, let x = Double(words[1]), let y = Double(words[2]) else { return fail("\(words[0]) <x> <y> [window]") }
+            // x y in points from the window's top-left, as `snap` draws it; or `app <name>`, the launcher's tile of
+            // that app (LauncherTileFrames), wherever the test host's apps put it.
+            var words = words
+            if words.count >= 3, words[1] == "app" {
+                app.launcher.windowForTest?.contentView?.layoutSubtreeIfNeeded()
+                let name = words[2...].joined(separator: " ")
+                guard let c = LauncherTileFrames.centre(name) else { return fail("no tile of “\(name)” shows") }
+                words = [words[0], String(Double(c.x)), String(Double(c.y)), "launcher"]
+            }
+            guard words.count >= 3, let x = Double(words[1]), let y = Double(words[2]) else { return fail("\(words[0]) <x> <y> [window] | \(words[0]) app <name>") }
             guard let w = window(words.count > 3 ? words[3] : "launcher", app) else { return fail("no such window") }
             // The layout brought up to date first: a click right after a change (a favourite added, a
             // pane chosen) would land where things were before SwiftUI laid them out again.

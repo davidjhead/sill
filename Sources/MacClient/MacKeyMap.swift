@@ -29,6 +29,9 @@ enum MacKeyMap {
         41: 0x33,   // ;
         39: 0x34,   // '
         50: 0x35,   // `
+        // kVK_ISO_Section: the key left of 1 on an ISO keyboard (§ British, º Spanish), Non-US \ (ISOKeys). A host
+        // from 0.7 posts it as this key; an older one has no key for it and drops it, as it got nothing before.
+        10: 0x64,
         43: 0x36,   // ,
         47: 0x37,   // .
         44: 0x38,   // /

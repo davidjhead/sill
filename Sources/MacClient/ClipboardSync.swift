@@ -74,6 +74,14 @@ final class ClipboardSync {
         }
     }
 
+    /// Away from home (the host's word for this connection, else the route): images are fitted to 2 MB, not 8
+    /// (ClipboardPolicy.imageCap), as the iPhone's StreamClient+Clipboard does.
+    private var away: Bool {
+        if let away = client.settings.host?.away { return away.thisConnectionAway }
+        if case .remote(let r)? = client.session?.route { return r != .address }
+        return false
+    }
+
     private func received(_ clip: Clipboard) {
         guard Self.enabled, subscribed, ClipboardPolicy.hostTakes(client.hostClipboard) else { return }
         let clip = Clipboard(text: clip.text, image: (client.hostClipboard ?? 0) >= ClipboardPolicy.imageGeneration ? clip.image : nil)
@@ -92,7 +100,7 @@ final class ClipboardSync {
         guard board.changeCount != synced else { return }
         self.synced = board.changeCount
         guard !ClipboardPasteboard.fromOtherMac else { return }   // the other Mac's copy, or one Sill here wrote
-        let clip = ClipboardPasteboard.read(imageLimit: (client.hostClipboard ?? 0) >= ClipboardPolicy.imageGeneration ? Clipboard.maxImageFromDevice : 0)
+        let clip = ClipboardPasteboard.read(imageLimit: ClipboardPolicy.hostTakesImages(client.hostClipboard) ? ClipboardPolicy.imageCap(away: away) : 0)
         guard clip.text != nil || clip.image != nil else { return }
         client.sendClipboard(clip)
     }

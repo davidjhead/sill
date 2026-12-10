@@ -20,8 +20,8 @@ key ctrl-cmd-s
 expect launcher.sidebarHidden == true
 key ctrl-cmd-s
 expect launcher.sidebarHidden == false
-# A right-click adds an app to the favourites (Calculator: third row, first column, A to Z, with this Mac's apps)
-rightclick 273 430
+# A right-click adds an app to the favourites (Calculator, by name: the grid holds whatever apps this Mac has)
+rightclick app Calculator
 choose Add to Favourites
 expect launcher.favourites contains Calculator
 snap launcher-favourite.png

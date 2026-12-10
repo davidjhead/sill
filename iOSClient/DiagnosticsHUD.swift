@@ -42,8 +42,20 @@ final class ClientStatsReporter: ObservableObject {
                                 frameAgeMaxMs: s.frameAge?.max ?? -1,
                                 rttMaxMs: s.rtt?.max ?? -1,
                                 audioBehindMs: s.soundBehindMs,
-                                audioLate: s.soundLate)
+                                audioLate: s.soundLate,
+                                // True from the light until the movie is closed, left out otherwise (#284): the Mac's
+                                // menu and log say this device records (RecordingNotice). Display only.
+                                recording: Self.recordingField(client))
         client.send(.clientStats, payload: Wire.encode(stats))
+    }
+
+    /// This device's `ClientStats.recording`: the Mac client records nothing, so it leaves it out.
+    private static func recordingField(_ client: StreamClient) -> Bool? {
+        #if canImport(UIKit)
+        return RecordingPolicy.recordingField(RecordingPolicy.reports(client.recording.phase))
+        #else
+        return nil
+        #endif
     }
 
     /// "iPad (iPad14,1)": the user-visible name is generic on iOS 16+ without an entitlement, so the

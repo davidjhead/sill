@@ -1,4 +1,5 @@
 import Foundation
+import StreamProtocol
 #if canImport(UIKit)
 import UIKit
 #else
@@ -45,6 +46,17 @@ enum ClientPlatform {
         return Host.current().localizedName ?? ProcessInfo.processInfo.hostName
         #endif
     }
+
+    #if !canImport(UIKit)
+    /// The Mac client's screen for a viewport (`Viewport.screen`): the screen of the key window, else the main one, in
+    /// pixels and its backing scale; never a phone's. The host reads it for the Virtual Desktop alone. Main thread.
+    static func screenFacts() -> ViewportScreen? {
+        guard let screen = NSApp.keyWindow?.screen ?? NSScreen.main else { return nil }
+        let scale = screen.backingScaleFactor
+        return ViewportScreen(pixelWidth: Int((screen.frame.width * scale).rounded()),
+                              pixelHeight: Int((screen.frame.height * scale).rounded()), scale: Double(scale), phone: false)
+    }
+    #endif
 
     /// What the copy calls this device: "iPhone", "iPad" or "Mac".
     static var deviceWord: String {

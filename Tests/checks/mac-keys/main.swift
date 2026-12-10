@@ -9,11 +9,15 @@ func check(_ ok: Bool, _ what: @autoclosure () -> String) {
 // The client's keycode → usage is the host's usage → keycode, turned round, and both are whole.
 let host = KeyStrokes.virtualKeys
 let client = MacKeyMap.hidUsages
-check(client.count == host.count, "the client knows \(client.count) keys, the host \(host.count)")
+// The host posts a PC's ISO key left of Return (Non-US #, 0x32) as \'s key 42, as macOS does (ISOKeys); a Mac has
+// no keycode of its own for it, so the client sends 42 as \ (0x31), which the host posts the same.
+let aliases: Set<UInt16> = [ISOKeys.nonUSHash]
+check(host[ISOKeys.nonUSHash] == host[0x31], "the host posts Non-US # as \\'s key")
+check(client.count == host.count - aliases.count, "the client knows \(client.count) keys, the host \(host.count)")
 for (keyCode, usage) in client {
     check(host[usage] == keyCode, "keycode \(keyCode) goes as usage \(usage), which the host posts as \(host[usage].map(String.init) ?? "nothing")")
 }
-for (usage, keyCode) in host {
+for (usage, keyCode) in host where !aliases.contains(usage) {
     check(client[keyCode] == usage, "the host posts usage \(usage) as keycode \(keyCode), which the client sends as \(client[keyCode].map(String.init) ?? "nothing")")
 }
 check(Set(client.values).count == client.count, "two keycodes share a usage")
