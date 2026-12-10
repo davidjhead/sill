@@ -132,14 +132,20 @@ One window for everything the other Mac offers, opened on connecting and by Sill
 - The other Mac's app menus appear in this Mac's menu bar while one of its windows is in front.
 - Keys go to the other Mac while its window has the keyboard, ⌘W and ⌘Q included. **⌃⌥⌘⎋** gives the
   keyboard back to this Mac.
-- **Clipboard**: Share Clipboard in the menu bar menu.
+- **Clipboard**: Share Clipboard in the menu bar menu. Text, and images where the other Mac's Sill
+  shares them (Include images, under Share clipboard with devices, in Sill 0.7): up to 8 MB at home,
+  2 MB away, a bigger image made smaller to fit.
 - **Sound** (beta): **Send Audio** turns the other Mac's sound on for every device connected to it, as
   the iPhone's Settings panel does; it is off until turned on there or here. **Mute on This Mac**
   silences it here alone while the other Mac keeps sending. Both are in the launcher's settings (the
   speaker icon while the sidebar is hidden) and the menu bar menu. The sound is that of the window in
   front, or of every app while a Desktop is in front.
 - **Files**: drop files on a window to give them to its app; drag files out of a window onto this Mac
-  (the Trash too).
+  (the Trash too). Only with a Sill on the other Mac that takes Sill Viewer's file drop, which no
+  released Sill does yet: Sill 0.7's own way of sending files is the next step for Sill Viewer.
+- **ISO keyboards**: the key left of 1 (§ on a British keyboard, º on a Spanish one) reaches the other
+  Mac, with ⌥ too (a Spanish keyboard's backslash), where it runs Sill 0.7 or later.
+- **Sill 0.7**: works with Sill for Mac 0.7.0 as with earlier ones (built from the same code).
 - The launcher's search waits to be clicked (or ⌘F) before it takes the keyboard.
 - The launcher: the sidebar shows the frame rate whole ("Connected · 60 fps"); long app names take two
   lines (the whole name on hover); All Apps' Recent lists apps only, the Desktops staying in the sidebar;
