@@ -838,7 +838,9 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         lockDesktop = nil
         if let desktop {
             desktop.close()   // the next window here takes the stream (windowWillClose)
-        } else if let key = NSApp.keyWindow as? StreamWindow, open[key.source] === key {
+        }
+        // Also after the close: a window chosen during the lock is the key one already, and is not told again.
+        if let key = NSApp.keyWindow as? StreamWindow, open[key.source] === key, requested != key.source {
             focused(key)
         }
     }

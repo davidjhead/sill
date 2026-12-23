@@ -18,3 +18,13 @@ David, 2026-12-23: "Can you reproduce it on my Mac please", then "Yes fix it", a
   Viewer is the app in front, and closes at the unlock if windows were open under it. Typing on another window
   meanwhile goes nowhere, never to the lock screen.
 - A window being closed is no longer chosen as the next one to stream (`windowWillClose`).
+- **Verified** (2026-12-23, David's Mac, headless, a stand-in host on 127.0.0.1, focus and keys simulated inside the
+  Viewer): debug and release builds, no new warning; `held-input` 52,852 checks and 16 of 16 mutants;
+  `Scripts/viewer-test.sh` whole, 14 flows; typing through switches of 100, 300 and 1000 ms, nine cases, 16 of 16 each,
+  no key left down; lock and unlock, six cases, 10 of 10 each, and 5 of 5 disconnecting without a lock. Before the fix both bugs came
+  every time. Found there and fixed: a window chosen during the lock was in front after the unlock and got no stream.
+- **Open**: after typing on another window during the lock, the first letters typed in the Desktop's window were
+  sometimes lost (26 of 160; 0 of 120 without that typing). The key monitor is not called for them; perhaps the test's
+  setup. Two locks and unlocks within 3 s: the first unlock's timer can end the second's wait early (read, not run).
+- **Untested, for David:** two real Macs: quick switches while typing; a real lock and unlock with several windows
+  open; the password typed in the Desktop's window right after typing on another.
