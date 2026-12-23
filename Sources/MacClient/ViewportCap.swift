@@ -33,11 +33,23 @@ enum ViewportCap {
     /// A `var` for the virtual machine rig's matrix only (AgentHarness `appfps`, DEBUG); the app never changes it.
     nonisolated(unsafe) static var appWindowFPS = 60
 
+    /// The smallest scale an app window `long` points on its longer side can have (StreamScale: under 1 it is larger there
+    /// than here): the window has to fit the display it is staged on, at most `longest` ÷ 0.5 points a side, or the host
+    /// clips it to that display and the picture loses this window's shape. Never above 1: a window longer than the
+    /// display is asked for 1:1, as before.
+    static func smallestScale(long: Double) -> Double { min(1, long / (longest / 0.5)) }
+
+    /// `scale` as an app window `width` × `height` points can have it.
+    static func held(_ scale: Double, width: Double, height: Double) -> Double {
+        max(scale, smallestScale(long: max(width, height)))
+    }
+
     /// The viewport for a stream view `width` × `height` points: as it is for a Desktop (`appWindow` false) or a window that
     /// fits (an app window's rate held to `appWindowFPS`); else its panel shrunk to `longest`, and its scale with it if it has one, within what a host takes (ViewportBounds).
     static func viewport(width: Double, height: Double, scale: Double?, fps: Int?, appWindow: Bool) -> Viewport {
         let long = max(width, height)
         let fps = appWindow ? fps.map { min($0, appWindowFPS) } : fps
+        let scale = appWindow ? scale.map { $0 > 0 ? held($0, width: width, height: height) : $0 } : scale
         guard appWindow, long > longest else {
             return Viewport(width: width, height: height, scale: scale, fps: fps)
         }

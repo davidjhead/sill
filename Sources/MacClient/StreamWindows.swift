@@ -44,6 +44,8 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     private var askedAt: TimeInterval = 0
     /// A Dock icon per remote app with a window open here.
     let dock = DockProxies()
+    /// The other Mac's Virtual Desktop in the Desktop window: whether it shows, and going to it.
+    let stops: DesktopStops
     /// Asks for the launcher (a toolbar's launcher button).
     var onShowLauncher: (() -> Void)?
     /// Every window the host has listed this session: a window new to it opens here by itself when
@@ -54,7 +56,9 @@ final class StreamWindows: NSObject, NSWindowDelegate {
 
     init(client: StreamClient) {
         self.client = client
+        self.stops = DesktopStops(client: client)
         super.init()
+        stops.onChange = { [weak self] changed in self?.stopsChanged(virtual: changed) }
         client.$active.removeDuplicates().sink { [weak self] _ in
             DispatchQueue.main.async { guard let self else { return }; self.activeChanged(self.local(self.client.active)) }
         }.store(in: &subscriptions)
@@ -298,6 +302,9 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         }
         let toolbar = WindowToolbar(window: window, client: client, desktop: window.isDesktop)
         toolbar.onRefresh = { [weak self] in self?.refreshDesk() }
+        toolbar.scaling = { [weak self, weak window] in window.flatMap { self?.scaling($0) } }
+        toolbar.onScale = { [weak self, weak window] scale in if let window { self?.setScale(scale, for: window) } }
+        toolbar.stops = window.isDesktop ? stops : nil
         toolbar.onLauncher = { [weak self] in self?.onShowLauncher?() }
         window.toolbarController = toolbar
         if case .window(let id) = source {
@@ -312,6 +319,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
                 NSApp.activate()
             }
         }
+        window.onVirtualDesktop = showsVirtualDesktop(window)
         window.title = title(source)
         window.placeholder.image = thumbnail(source)
         if case .window(let id) = source {
@@ -471,6 +479,61 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         client.send(.rebuildDesk, payload: Data())
     }
 
+    // MARK: The size things are drawn at (StreamScale)
+
+    /// Whether `window` shows the other Mac's Virtual Desktop: only the one Desktop window of a host that has stops
+    /// (a host that lists its displays gives each a window of its own, and has no Virtual Desktop).
+    private func showsVirtualDesktop(_ window: StreamWindow) -> Bool { window.source == .desktop && stops.onVirtual }
+
+    /// What `window`'s size is kept under: its app, or the Virtual Desktop; nil for a screen's Desktop, never scaled.
+    private func scaleApp(_ window: StreamWindow) -> String? {
+        if window.isDesktop { return showsVirtualDesktop(window) ? StreamScale.desktopApp : nil }
+        guard case .window(let id) = window.source else { return nil }
+        return appOf[id]
+    }
+
+    /// The size chosen for `window`, and what its picture area can have of it; nil where there is none to choose.
+    func scaling(_ window: StreamWindow) -> StreamScaling? {
+        guard let app = scaleApp(window) else { return nil }
+        let area = window.contentLayoutRect.size
+        let width = Double(area.width), height = Double(area.height)
+        let desktop = window.isDesktop
+        return StreamScaling(chosen: StreamScale.scale(mac: client.macName, app: app)) { scale in
+            desktop ? StreamScale.desktopScale(width: width, height: height, scale: scale)
+                    : ViewportCap.held(scale, width: width, height: height)
+        }
+    }
+
+    /// A size chosen in `window`'s menu: kept for its app, and laid out again there at once if its stream shows; the
+    /// app's other windows take it as each is next in front.
+    func setScale(_ scale: Double, for window: StreamWindow) {
+        guard let app = scaleApp(window) else { return }
+        windowLog("scale: \(app) at \(scale)")
+        StreamScale.set(scale, mac: client.macName, app: app)
+        updateToolbars()
+        guard window.source == showing, requested == nil else { return }   // else `attach` sends it
+        applyScale(window)
+        input.sendViewport(after: 0)
+    }
+
+    /// The stream view's scale for the window it is in.
+    private func applyScale(_ window: StreamWindow) {
+        let scale = scaleApp(window).map { StreamScale.scale(mac: client.macName, app: $0) }
+        input.textScale = window.isDesktop ? nil : scale ?? 1
+        input.desktopScale = window.isDesktop ? scale : nil
+    }
+
+    /// The Desktop went to the Virtual Desktop or back to a screen (`virtual`), or its stops changed.
+    private func stopsChanged(virtual: Bool) {
+        defer { updateToolbars() }
+        guard virtual, let window = open[.desktop] else { return }
+        window.onVirtualDesktop = stops.onVirtual
+        applyShape(window, adjust: true)   // resized freely on the Virtual Desktop, which follows; back at the screen's shape
+        guard showing == .desktop else { return }
+        applyScale(window)
+        input.sendViewportNow()   // now: the host makes its display at the size it has by then
+    }
+
     // MARK: A Desktop window's size (DesktopSizing)
 
     /// The main stream's frame changed size: the Desktop window showing it takes its shape (a new
@@ -479,6 +542,8 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     private func videoSizeChanged(_ size: CGSize) {
         guard size.width > 0, size.height > 0, client.active == .desktop,
               let window = open[local(.desktop)], window.isDesktop, window.desktopFrame != size else { return }
+        // The Virtual Desktop's frame follows this window: taken as its shape, each would resize the other.
+        guard !showsVirtualDesktop(window) else { return }
         windowLog("desktop: \(window.source)'s frame is \(Int(size.width))×\(Int(size.height))")
         let first = window.desktopFrame == .zero
         window.desktopFrame = size
@@ -510,7 +575,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     /// never during a resize or in full screen. Off: free resizing again.
     private func applyShape(_ window: StreamWindow, adjust: Bool) {
         guard window.isDesktop else { return }
-        guard DesktopSizing.keepsShape, let shape = desktopShape(window) else {
+        guard DesktopSizing.keepsShape, !showsVirtualDesktop(window), let shape = desktopShape(window) else {
             window.contentResizeIncrements = NSSize(width: 1, height: 1)   // clears the aspect ratio
             return
         }
@@ -568,7 +633,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     /// The green button and a double-click on the title bar: a Desktop window fits the screen at its
     /// shape; an app's window zooms as AppKit's does.
     func windowWillUseStandardFrame(_ window: NSWindow, defaultFrame newFrame: NSRect) -> NSRect {
-        guard let window = window as? StreamWindow, window.isDesktop, let shape = desktopShape(window) else { return newFrame }
+        guard let window = window as? StreamWindow, window.isDesktop, !showsVirtualDesktop(window), let shape = desktopShape(window) else { return newFrame }
         let content = DesktopSizing.fit(shape: shape, room: contentRoom(window))
         let chrome = CGSize(width: window.frame.width - window.contentLayoutRect.width,
                             height: window.frame.height - window.contentLayoutRect.height)
@@ -782,7 +847,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
             }
         }
         showing = source
-        if case .window = source, display(of: source) == nil { input.textScale = 1 } else { input.textScale = nil }
+        applyScale(window)
         input.appWindow = Self.isAppWindow(source, display: display(of: source))
         if input.superview !== window.container {
             input.removeFromSuperview()
@@ -858,8 +923,12 @@ final class StreamWindows: NSObject, NSWindowDelegate {
             }
         }
         if window.isKeyWindow { window.makeFirstResponder(input) }
+        applyScale(window)
         input.textScale = nil
-        input.appWindow = Self.isAppWindow(source, display: display(of: source))
+        // The Virtual Desktop picked while an app's window streams: that window is still the one the host fits to a viewport,
+        // so this one is held as an app window's, and `attach` sends the Virtual Desktop's own size.
+        let overApp = input.desktopScale != nil && client.active != .none && client.active != .desktop
+        input.appWindow = overApp || Self.isAppWindow(source, display: display(of: source))
         OpenTiming.picked(source, "(window \(Int(window.frame.width))×\(Int(window.frame.height)))", feed: window.side.feed)
         input.sendViewportNow()
         ask(source)
@@ -974,6 +1043,12 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         case .window(let id):
             let w = client.windows.first { $0.id == id }
             size = NSSize(width: CGFloat(w?.width ?? 1000), height: CGFloat(w?.height ?? 700))
+            // At its app's size (StreamScale), so the window there keeps the size it has: opened at that size here, one at
+            // 75% would grow there by a third at every opening.
+            if let app = w?.bundleID ?? appOf[id] {
+                let scale = CGFloat(StreamScale.scale(mac: client.macName, app: app))
+                size = NSSize(width: size.width * scale, height: size.height * scale)
+            }
         default:
             // The Desktop: the frame's shape when known, else 16:10.
             let video = client.videoSize
@@ -1124,6 +1199,8 @@ final class StreamWindow: NSWindow {
     var toolbarController: WindowToolbar?
     /// One of the other Mac's Desktops (a display's), sized by DesktopSizing; an app's window is not.
     var isDesktop = false
+    /// A Desktop showing the other Mac's Virtual Desktop, which takes this window's size (StreamWindows sets it).
+    var onVirtualDesktop = false
     /// The Desktop's frame in pixels, the last its stream carried while this window showed it (zero
     /// before), so its shape is kept while another window streams.
     var desktopFrame: CGSize = .zero
@@ -1167,7 +1244,7 @@ final class StreamWindow: NSWindow {
 
     override func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(actualSize(_:)) || item.action == #selector(fitToScreen(_:)) {
-            return isDesktop && !styleMask.contains(.fullScreen)
+            return isDesktop && !onVirtualDesktop && !styleMask.contains(.fullScreen)
         }
         return super.validateMenuItem(item)
     }

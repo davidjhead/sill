@@ -15,6 +15,8 @@ import StreamProtocol
 /// - Gestures (a Desktop only): Mission Control, App Exposé, Spaces, Show Desktop, as the menu bar menu.
 /// - Quality: the quality, resolution and frame rate (the other Mac's, for every device), and on a
 ///   Desktop, the window's size (DesktopSizing: Actual Size, Fit to Screen, Keep the Desktop's Shape).
+/// - Size: how large things are drawn (StreamScale), the other Mac laying its window out for it. On a Desktop, its screens and
+///   its Virtual Desktop too (DesktopStops), the one Desktop that can be scaled.
 /// - Refresh: the other Mac makes its hidden displays again, where it has them.
 /// - Launcher.
 /// And at the left of them, only while the other Mac says the link can't carry the quality (LinkWarning),
@@ -27,17 +29,24 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     private let desktop: Bool
     var onRefresh: (() -> Void)?
     var onLauncher: (() -> Void)?
+    /// This window's size and what it can have (StreamWindows.scaling), nil on a screen's Desktop; and one chosen.
+    var scaling: (() -> StreamScaling?)?
+    var onScale: ((Double) -> Void)?
+    /// A Desktop's stops; nil for an app's window.
+    var stops: DesktopStops?
     // Every button is a view of Sill Viewer's own (ToolbarButton), so each can show its tooltip card
     // (ToolbarTip) and look the same, lit or not.
     private let keysButton = ToolbarButton(.toggle, symbol: "command", label: "Command Keys to the Other Mac")
     private let shapeButton = ToolbarButton(.toggle, symbol: "aspectratio", label: DesktopShapeItem.title)
     private let gestureButton = ToolbarButton(.push, symbol: "rectangle.3.group", label: "Mission Control and Gestures")
     private let qualityButton = ToolbarButton(.push, symbol: "chart.bar", label: "Quality")
+    private let sizeButton = ToolbarButton(.push, symbol: "textformat.size", label: "Size")
     private let refreshButton = ToolbarButton(.push, symbol: "arrow.clockwise", label: "Refresh Picture")
     private let launcherButton = ToolbarButton(.push, symbol: "square.grid.3x3", label: "Show All Apps and Windows")
     private let warningButton = ToolbarButton(.push, symbol: "exclamationmark.triangle.fill", label: "The link can't keep up")
     private let qualityMenu = NSMenu()
     private let gestureMenu = NSMenu()
+    private let sizeMenu = NSMenu()
     private weak var refreshItem: NSToolbarItem?
     private let warningMenu = NSMenu()
     /// The link warning shown now (nil: no warning item).
@@ -47,6 +56,7 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     static let gestures = NSToolbarItem.Identifier("sill.gestures")
     static let shape = NSToolbarItem.Identifier("sill.shape")
     static let quality = NSToolbarItem.Identifier("sill.quality")
+    static let size = NSToolbarItem.Identifier("sill.size")
     static let refresh = NSToolbarItem.Identifier("sill.refresh")
     static let launcher = NSToolbarItem.Identifier("sill.launcher")
     static let linkWarning = NSToolbarItem.Identifier("sill.linkWarning")
@@ -62,16 +72,19 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         launcherButton.onPress = { [weak self] in self?.onLauncher?() }
         gestureButton.dropMenu = gestureMenu
         qualityButton.dropMenu = qualityMenu
+        sizeButton.dropMenu = sizeMenu
+        sizeMenu.autoenablesItems = false
         warningButton.dropMenu = warningMenu
         warningButton.image = warningButton.image?.withSymbolConfiguration(.init(paletteColors: [.white, .systemOrange]))
         warningButton.keepsSymbolColours = true
         for (button, id) in [(keysButton, "keys"), (shapeButton, "shape"), (gestureButton, "gestures"), (qualityButton, "quality"),
-                             (refreshButton, "refresh"), (launcherButton, "launcher"), (warningButton, "warning")] {
+                             (sizeButton, "size"), (refreshButton, "refresh"), (launcherButton, "launcher"), (warningButton, "warning")] {
             button.tip = { [weak self] in self?.tip(id) }
         }
         qualityMenu.delegate = self
         warningMenu.delegate = self
         gestureMenu.delegate = self
+        sizeMenu.delegate = self
         let toolbar = NSToolbar(identifier: desktop ? "sill.stream.desktop" : "sill.stream.app")
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
@@ -84,7 +97,7 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     }
 
     var items: [NSToolbarItem.Identifier] {
-        [.flexibleSpace, Self.keys] + (desktop ? [Self.shape, Self.gestures] : []) + [Self.quality, Self.refresh, Self.launcher]
+        [.flexibleSpace, Self.keys] + (desktop ? [Self.shape, Self.gestures] : []) + [Self.quality, Self.size, Self.refresh, Self.launcher]
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { items }
@@ -98,6 +111,7 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         case Self.shape: (button, label) = (shapeButton, "Keep Shape")
         case Self.gestures: (button, label) = (gestureButton, "Gestures")
         case Self.quality: (button, label) = (qualityButton, "Quality")
+        case Self.size: (button, label) = (sizeButton, "Size")
         case Self.refresh: (button, label) = (refreshButton, "Refresh")
         case Self.launcher: (button, label) = (launcherButton, "Launcher")
         case Self.linkWarning: (button, label) = (warningButton, "Link Warning")
@@ -122,7 +136,8 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         keysButton.state = on ? .on : .off
         keysButton.title = on ? "Keys to \(client.macName)" : ""
         shapeButton.state = DesktopSizing.keepsShape ? .on : .off
-        for button in [keysButton, shapeButton, gestureButton, qualityButton, refreshButton, launcherButton, warningButton] {
+        shapeButton.isEnabled = !window.onVirtualDesktop   // it has no shape of its own to keep
+        for button in [keysButton, shapeButton, gestureButton, qualityButton, sizeButton, refreshButton, launcherButton, warningButton] {
             button.setAccessibilityHelp(button.tip?().map { $0.text })   // VoiceOver reads the card's sentence
         }
         showRefresh()
@@ -191,6 +206,13 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
                 text: "The picture’s quality, resolution and frame rate, set on \(mac) for every device it streams to"
                     + (desktop ? ", and this window’s size." : "."),
                 chip: chip, chipStyle: .info, hint: "Click to change")
+        case "size":
+            let now = scaling?()
+            let text = !desktop ? "How large this app is drawn. \(mac) lays its window out again for it; this window stays as it is."
+                : now != nil ? "How large the Virtual Desktop is drawn. \(mac) changes its resolution to fit this window."
+                : "Show \(mac)’s Virtual Desktop, whose resolution follows this window and can be drawn larger or smaller."
+            return ToolbarTipContent(symbol: "textformat.size", title: "Size", text: text,
+                chip: now.map { "\(Int(($0.now * 100).rounded()))%" }, chipStyle: .info, hint: "Click to change")
         case "refresh":
             return ToolbarTipContent(symbol: "arrow.clockwise", title: "Refresh picture",
                 text: "\(mac) makes Sill’s hidden displays again. Use it when a picture stays black or looks wrong.")
@@ -222,8 +244,19 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         }
         return true
     }
+    /// The size menu's items as a click would show them: a ✓ before the chosen ones, "(off)" after the greyed ones.
+    var sizeMenuForTest: [String] {
+        menuNeedsUpdate(sizeMenu)
+        return sizeMenu.items.filter { !$0.isSeparatorItem }.map { ($0.state == .on ? "✓ " : "") + $0.title + ($0.isEnabled ? "" : " (off)") }
+    }
+    func chooseSizeForTest(_ title: String) -> Bool {
+        menuNeedsUpdate(sizeMenu)
+        guard let i = sizeMenu.items.firstIndex(where: { $0.title == title && $0.isEnabled && $0.action != nil }) else { return false }
+        sizeMenu.performActionForItem(at: i)
+        return true
+    }
     func showTipForTest(_ id: String) -> Bool {
-        let buttons = ["keys": keysButton, "shape": shapeButton, "gestures": gestureButton, "quality": qualityButton,
+        let buttons = ["keys": keysButton, "shape": shapeButton, "gestures": gestureButton, "quality": qualityButton, "size": sizeButton,
                        "refresh": refreshButton, "launcher": launcherButton, "warning": warningButton]
         guard let button = buttons[id], button.window != nil, let content = tip(id) else { return false }
         ToolbarTip.shared.show(content, under: button)
@@ -232,6 +265,46 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     #endif
 
     // MARK: Menus
+
+    /// A Desktop's screens and Virtual Desktop, then the sizes: greyed where this window's own size rules one out.
+    private func buildSizeMenu() {
+        let menu = sizeMenu
+        func note(_ text: String) {
+            let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+        }
+        if let stops {
+            menu.addItem(.sectionHeader(title: "Show"))
+            let screens = stops.screens
+            if screens.isEmpty {
+                let item = NSMenuItem(title: "\(client.macName)’s Screen", action: nil, keyEquivalent: "")
+                item.state = stops.onVirtual ? .off : .on
+                menu.addItem(item)
+            }
+            for screen in screens {
+                menu.addItem(ToolbarMenuItem(screen.name, on: !stops.onVirtual && stops.current == screen.number) {
+                    stops.show(.screen(screen.number))
+                })
+            }
+            let why = stops.unavailable
+            let virtual = ToolbarMenuItem(VirtualDesktopWords.name, on: stops.onVirtual) { stops.show(.virtual) }
+            virtual.isEnabled = why == nil
+            menu.addItem(virtual)
+            if let why { note(why) }
+            if stops.switchedOn == true, client.settings.host?.takesVirtualDesktop == true {
+                menu.addItem(ToolbarMenuItem("Turn Off \(VirtualDesktopWords.name) for Every Device") { stops.turnOff() })
+            }
+        }
+        guard let scaling = scaling?() else { return }
+        menu.addItem(.sectionHeader(title: "Size"))
+        for scale in StreamScale.choices.reversed() {
+            let item = ToolbarMenuItem(StreamScale.title(scale), on: scaling.chosen == scale) { [weak self] in self?.onScale?(scale) }
+            item.isEnabled = scaling.offers(scale)
+            menu.addItem(item)
+        }
+        if !scaling.offers(scaling.chosen) { note("\(Int((scaling.now * 100).rounded()))% at this window’s size") }
+    }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
@@ -245,6 +318,7 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
             }
             return
         }
+        if menu === sizeMenu { return buildSizeMenu() }
         if menu === gestureMenu {
             let gestures: [(String, TrackpadGestures.Gesture, Int)] = [
                 ("Mission Control", .swipeUp, 3), ("App Exposé", .swipeDown, 3), ("Previous Space", .swipeRight, 3),

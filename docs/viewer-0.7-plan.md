@@ -48,6 +48,9 @@ devices queuing video, apps on other disks, the tabbed-window fix and the Return
 
 ## Phase 1: the Virtual Desktop
 
+Built 2026-12-23 with sizes (docs/steps/2026-12-23-claude-project-thread-gs2m7r.md): items 2, 3 and 6, item 1 but `room`, and
+item 4's Virtual Desktop switch, in the toolbar's Size menu. Left: `room`, the launcher's and status menu's switches, item 5.
+
 The Viewer already sends its stream view's size as its viewport (`StreamInputView.sendViewportNow`). A 0.7 host sizes
 the Virtual Desktop from it (`VirtualDesktopSize.device`): whole points at 2x, the shorter side at least 800 points and
 the longer at most 4096. It follows a resize in place, at once when the `room` is unchanged, or after 1 s steady when it

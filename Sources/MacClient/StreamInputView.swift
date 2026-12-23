@@ -56,6 +56,8 @@ final class StreamInputView: NSView {
     var textScale: Double?
     /// Whether this view shows an app's window, not a Desktop: its panel is held (ViewportCap). Set with `textScale`.
     var appWindow = false
+    /// The Virtual Desktop's scale while this view shows it (StreamScale); nil on a screen's Desktop and an app window.
+    var desktopScale: Double?
     /// Whether a viewport may go now: only from the window the host streams (StreamWindows), since
     /// the host fits the window it streams to the last viewport it was sent.
     var viewportAllowed: () -> Bool = { true }
@@ -183,9 +185,16 @@ final class StreamInputView: NSView {
     func sendViewportNow() {
         viewportWork?.cancel()
         guard client.connected, bounds.width > 0, bounds.height > 0 else { return }
+        let fps = StreamClient.wantedFPS(remote: client.awayCapsFrameRate)
+        if let desktopScale, !appWindow {
+            // The host makes the Virtual Desktop this size, at this rate: held as an app window's display is (ViewportCap).
+            let panel = StreamScale.desktopPanel(width: Double(bounds.width), height: Double(bounds.height), scale: desktopScale)
+            client.sendViewport(Viewport(width: panel.width, height: panel.height, scale: nil, fps: min(fps, ViewportCap.appWindowFPS)))
+            return
+        }
         // An app window's panel held so the display the other Mac stages it on stays makeable (ViewportCap).
         client.sendViewport(ViewportCap.viewport(width: Double(bounds.width), height: Double(bounds.height), scale: textScale,
-                                                 fps: StreamClient.wantedFPS(remote: client.awayCapsFrameRate), appWindow: appWindow))
+                                                 fps: fps, appWindow: appWindow))
     }
 
     // MARK: Holding input through a switch

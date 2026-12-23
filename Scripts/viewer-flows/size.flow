@@ -1,0 +1,15 @@
+# The toolbar's Size menu (StreamScale, DesktopStops) on a synthetic host, whose Desktop is a test pattern: a screen's
+# Desktop has no sizes to choose, and the Virtual Desktop is offered greyed out with the host's reason.
+wait apps 30
+click 75 242
+wait stream 15
+wait desktopshape 15
+expect streamWindows.0.toolbar contains sill.size
+expect streamWindows.0.virtualDesktop == false
+expect streamWindows.0.sizeMenu contains Show
+expect streamWindows.0.sizeMenu contains Virtual Desktop (off)
+tip size
+expect tip.title == Size
+expect tip.fits == true
+snap size-tip.png tip
+tip hide

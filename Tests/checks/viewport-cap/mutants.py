@@ -15,6 +15,8 @@ MUTANTS = [
     ("no hold on the rate", "let fps = appWindow ? fps.map { min($0, appWindowFPS) } : fps", "let fps = fps"),
     ("the Desktop's rate held too", "let fps = appWindow ? fps.map { min($0, appWindowFPS) } : fps", "let fps = fps.map { min($0, appWindowFPS) }"),
     ("the first cap", "static let longest: Double = 1100", "static let longest: Double = 1980"),
+    ("no hold on a scale under 1", "max(scale, smallestScale(long: max(width, height)))", "scale"),
+    ("the hold past 100%", "min(1, long / (longest / 0.5))", "long / (longest / 0.5)"),
     ("a higher rate", "static var appWindowFPS = 60", "static var appWindowFPS = 120"),
 ]
 caught = 0

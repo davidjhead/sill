@@ -29,6 +29,7 @@ import StreamProtocol
 ///   wait <what> [seconds] connected | apps | windows | launcher | stream | sendaudio (the other Mac's
 ///                         Send Audio on) | sound (its sound decoded here) | standard | retina | notoast (no link toast)
 ///                         | desktopshape (a Desktop window has its stream's frame)
+///                         | virtualdesktop | screen (which the Desktop shows)
 ///                         (its Resolution) (default 10 s)
 ///   dockicon <path>       the Desktop's Dock icon as a PNG
 ///   toolbar keys|shape|launcher|refresh [window]   a stream window's toolbar button
@@ -40,6 +41,7 @@ import StreamProtocol
 ///   view size <w> <h> [window]   a stream window's picture area set, as a drag would leave it
 ///   toast press           the link warning's toast in a session window, clicked
 ///   linkwarning behind|clear   the other Mac's link report faked: can't carry Extreme, or keeping up
+///   size <item>           an item of the front stream window's Size menu chosen by its title (StreamScale, DesktopStops)
 ///   statusmenu favourites|recent <title>   an item of the menu bar menu's Favourites or Recent chosen
 ///   fakemacs              sample Mac rows for the welcome page and the switcher
 ///   picture [window]      the frame a stream window shows: size, mean luma, its spread, the share of decoder green
@@ -306,6 +308,13 @@ enum AgentHarness {
             default: return fail("hostsetting virtualdisplay on|off | maxfps <n>")
             }
             settle { ok(state(app)) }
+        case "size":
+            // size <item>: the frontmost stream window's Size menu.
+            guard let w = NSApp.orderedWindows.first(where: { $0 is StreamWindow && $0.isVisible }) as? StreamWindow,
+                  let bar = w.toolbarController else { return fail("no stream window") }
+            let item = words.dropFirst().joined(separator: " ")
+            guard bar.chooseSizeForTest(item) else { return fail("no item “\(item)” to choose in \(bar.sizeMenuForTest)") }
+            settle { ok(state(app)) }
         case "close":
             // close [window]: a stream window closed as its close button does (performClose, so
             // windowShouldClose and windowWillClose run), the frontmost one when none is named. `key cmd-w`
@@ -424,6 +433,9 @@ enum AgentHarness {
         case "desktopshape": NSApp.windows.contains { ($0 as? StreamWindow).map { $0.isDesktop && $0.desktopFrame.width > 0 } ?? false }
         case "sound": app.audio.framesDecoded > 0
         case "standard": app.client.settings.displayed?.captureScale == 1
+        case "virtualdesktop": app.windows.stops.onVirtual && app.client.hostDesktopVirtual != nil
+            && app.client.hostDesktopVirtual == app.client.hostDesktopDisplay
+        case "screen": !app.windows.stops.onVirtual
         case "retina": app.client.settings.displayed?.captureScale == 2
         default: false
         }
@@ -442,6 +454,8 @@ enum AgentHarness {
                 info["placeholder"] = !w.placeholder.isHidden   // the last session's thumbnail, until its first picture
                 info["toolbar"] = w.toolbar?.items.map(\.itemIdentifier.rawValue) ?? []
                 info["desktop"] = w.isDesktop
+                info["virtualDesktop"] = w.onVirtualDesktop
+                info["sizeMenu"] = w.toolbarController?.sizeMenuForTest ?? []
                 let content = w.contentLayoutRect.size
                 info["content"] = "\(Int(content.width.rounded()))x\(Int(content.height.rounded()))"
                 info["frameSize"] = "\(Int(w.desktopFrame.width))x\(Int(w.desktopFrame.height))"
@@ -456,6 +470,7 @@ enum AgentHarness {
         }
         return [
             "connected": client.connected,
+            "viewport": client.lastViewport.map { "\(Int($0.width))x\(Int($0.height)) at \($0.scale ?? 0)" } ?? "none",
             "macName": client.macName,
             "page": app.launcher.page,
             "theme": UserDefaults.standard.string(forKey: LauncherTheme.key) ?? "midnight",
