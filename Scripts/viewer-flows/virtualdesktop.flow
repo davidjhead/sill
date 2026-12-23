@@ -38,5 +38,9 @@ expect streamWindows.0.keptShape == true
 # The size is kept for the next time.
 size Virtual Desktop
 wait virtualdesktop 15
+# The window came back in the screen's shape, 1000 × 563, too flat for 75% (a side under 800 points): chosen, but greyed.
+expect streamWindows.0.sizeMenu contains ✓ 75% (off)
+view size 1000 800
 expect streamWindows.0.sizeMenu contains ✓ 75%
+expect viewport == 1333x1067 at 0.0
 snap virtualdesktop.png all
