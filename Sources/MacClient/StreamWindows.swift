@@ -42,6 +42,19 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     private var requested: StreamSource?
     /// When `requested` was last asked for (uptime), for `listCame`.
     private var askedAt: TimeInterval = 0
+    /// `requested` streams already, but another window was asked for just before it and the host may still
+    /// switch there (A, then B, then A again): input waits until that has shown, or `watchPick`'s 1.5 s.
+    private var unsettled = false
+    /// Counts the picks, so an older pick's `watchPick` never ends a newer one's wait.
+    private var picks = 0
+    /// The other Mac is locked and its lists leave its windows out (LockedMac): the windows open here stay,
+    /// and so does the list of them for the next session.
+    private var withheld = false
+    /// Just unlocked: the other Mac looks at its windows again, so one missing for a moment stays open.
+    private var unlockSettling = false
+    /// The Desktop window that opened by itself for the lock screen, over windows open here: it closes at
+    /// the unlock and the window under it streams again.
+    private var lockDesktop: StreamSource?
     /// A Dock icon per remote app with a window open here.
     let dock = DockProxies()
     /// Asks for the launcher (a toolbar's launcher button).
@@ -65,8 +78,17 @@ final class StreamWindows: NSObject, NSWindowDelegate {
                 self.activeChanged(self.local(.desktop))
             }
         }.store(in: &subscriptions)
-        client.$windows.sink { [weak self] list in
-            DispatchQueue.main.async { self?.windowsChanged(list) }
+        // Before the windows: a locked Mac's list is empty, and its windows have not closed. The list is
+        // read as it is by then, so it always goes with the lock's state.
+        client.$lockWhy.combineLatest(client.$lockView).sink { [weak self] _ in
+            DispatchQueue.main.async { self?.lockChanged() }
+        }.store(in: &subscriptions)
+        client.$windows.sink { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.lockChanged()
+                self.windowsChanged(self.client.windows)
+            }
         }.store(in: &subscriptions)
         // An app's icon can come after its Dock icon started: it is badged and shown then.
         client.$icons.sink { [weak self] _ in DispatchQueue.main.async { self?.syncDock() } }.store(in: &subscriptions)
@@ -156,8 +178,11 @@ final class StreamWindows: NSObject, NSWindowDelegate {
             return window.source == self.local(self.client.active) && window.source == self.showing
         }
         input.holding = { [weak self] in
-            guard let self, let wanted = self.requested else { return false }
-            return self.local(self.client.active) != wanted
+            guard let self else { return false }
+            // Locked, and this view not on the Desktop: nothing typed for a window goes to the lock screen.
+            if self.withheld, let showing = self.showing, !self.isDesktop(showing) { return true }
+            guard let wanted = self.requested else { return false }
+            return self.unsettled || self.local(self.client.active) != wanted
         }
         let router = self.router
         // The Desktop as the window of the display it shows (Self.local), so two displays are two streams.
@@ -205,7 +230,8 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     var onRestored: ((_ launcherBack: Bool) -> Void)?
 
     private func keep() {
-        guard keeping, client.connected, !client.macName.isEmpty else { return }
+        // Not while the other Mac is locked: its list names no window, and an empty list would be saved.
+        guard keeping, !withheld, !unlockSettling, client.connected, !client.macName.isEmpty else { return }
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "SillResizeTest") { return }   // never the real session's list
         #endif
@@ -634,7 +660,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
 
     private func launchFromDock(_ app: String) {
         dockAskedAt = Date()
-        guard client.connected, known != nil else { dockLaunches.insert(app); return }
+        guard client.connected, known != nil || (withheld && app == DockProxies.desktopApp) else { dockLaunches.insert(app); return }
         if app == DockProxies.desktopApp {
             // The Desktop's icon kept in the Dock, clicked with no Desktop open: the Desktop (the main display's).
             if let main = client.hostDisplays.first(where: { $0.main == true }) ?? client.hostDisplays.first {
@@ -674,6 +700,16 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         dock.quitAll()
         router.reset()
         showing = nil
+        forgetPick()
+        input.dropHeld()
+        withheld = false
+        unlockSettling = false
+        lockDesktop = nil
+    }
+
+    private func forgetPick() {
+        requested = nil
+        unsettled = false
     }
 
     func letGo() { input.letGo() }
@@ -696,16 +732,69 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         return client.hostDisplays.first { $0.id == d }
     }
 
+    private func isDesktop(_ source: StreamSource) -> Bool {
+        if source == .desktop { return true }
+        guard case .window(let id) = source else { return false }
+        return DesktopWindow.display(of: id) != nil
+    }
+
+    /// The other Mac locked, or unlocked. Locked, its lists name no windows and it streams its lock screen (or
+    /// a placeholder) as the Desktop: nothing closes here, and what waited for a window is dropped. Unlocked,
+    /// the window in front here streams again.
+    private func lockChanged() {
+        let now = client.connected && client.lockWhy != nil && !client.lockView
+        guard now != withheld else { return }
+        withheld = now
+        windowLog(now ? "the other Mac is locked: the windows here stay" : "the other Mac is unlocked")
+        if now {
+            unlockSettling = false
+            forgetPick()
+            input.dropHeld()
+            return
+        }
+        guard client.connected else { return }
+        unlockSettling = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, self.unlockSettling else { return }
+            self.unlockSettling = false
+            self.windowsChanged(self.client.windows)   // one really closed meanwhile closes here now
+            self.keep()
+        }
+        let desktop = lockDesktop.flatMap { open[$0] }
+        lockDesktop = nil
+        if let desktop {
+            desktop.close()   // the next window here takes the stream (windowWillClose)
+        } else if let key = NSApp.keyWindow as? StreamWindow, open[key.source] === key {
+            focused(key)
+        }
+    }
+
     private func activeChanged(_ active: StreamSource) {
         windowLog("host streams \(active) (requested \(String(describing: requested)), showing \(String(describing: showing)))")
         guard client.connected, active != .none else { return }
+        if withheld {
+            // The lock screen, or its placeholder: in the Desktop's window, without taking the front from
+            // another app, and the windows open here behind it.
+            forgetPick()
+            input.dropHeld()
+            guard isDesktop(active) else { return }   // the lock's own switch is still to come
+            if open[active] == nil {
+                if !open.isEmpty { lockDesktop = active }
+                open(active, focus: NSApp.isActive)
+            }
+            attach(to: active)
+            requestSideStreams()
+            return
+        }
         // A focus the host dropped while it switched: asked for again, once its list has come.
         if let wanted = requested, wanted != active, (NSApp.keyWindow as? StreamWindow)?.source == wanted, open[wanted] != nil {
             pick(wanted)
+            input.renewHeld()
             return
         }
-        requested = nil
-        input.flushHeld()
+        // What waited goes only into the window it was made for.
+        if let wanted = requested, wanted != active { input.dropHeld() } else { input.flushHeld() }
+        forgetPick()
         OpenTiming.mark("main thread: host streams \(active); attach (viewport at the window's size)")
         if open[active] == nil { open(active) }
         attach(to: active)
@@ -714,7 +803,12 @@ final class StreamWindows: NSObject, NSWindowDelegate {
 
     /// A window the host no longer lists has closed there (a moment's absence is the host's to wait
     /// out: it lists a window again within a poll): its window here closes too.
+    /// A locked Mac's list says nothing of its windows.
     private func windowsChanged(_ list: [WindowInfo]) {
+        if withheld {
+            if dockLaunches.contains(DockProxies.desktopApp) { launchFromDock(DockProxies.desktopApp) }
+            return
+        }
         let ids = Set(list.map(\.id))
         // New windows of an app open here open by themselves: in front when the app is the one in use.
         if let seen = known, client.connected {
@@ -746,7 +840,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
             }
             if ids.contains(id) {
                 setTitle(window, title(source))
-            } else {
+            } else if !unlockSettling {
                 window.close()
             }
         }
@@ -826,7 +920,12 @@ final class StreamWindows: NSObject, NSWindowDelegate {
 
     private func focused(_ window: StreamWindow) {
         window.container.endBackgroundScroll()
-        if local(client.active) != window.source {
+        let streams = local(client.active) == window.source
+        // Locked, only the Desktop streams: the stream view stays there, so nothing typed on another window
+        // reaches the lock screen.
+        if withheld, !streams, !window.isDesktop { return }
+        // Also when it streams but another window was asked for since: the host is on its way there.
+        if !streams || (requested != nil && requested != window.source) {
             window.placeholder.image = thumbnail(window.source) ?? window.placeholder.image
             pick(window.source)
         } else {
@@ -846,7 +945,14 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     private func pick(_ source: StreamSource) {
         windowLog("pick \(source) (window: \(open[source] != nil), active \(client.active))")
         guard let window = open[source] else { return }
+        if let other = requested, other != source {
+            input.dropHeld()   // made for that window
+            unsettled = local(client.active) == source
+        } else if local(client.active) != source {
+            unsettled = false
+        }
         requested = source
+        picks += 1
         showing = source
         if input.superview !== window.container {
             input.removeFromSuperview()
@@ -863,7 +969,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         OpenTiming.picked(source, "(window \(Int(window.frame.width))×\(Int(window.frame.height)))", feed: window.side.feed)
         input.sendViewportNow()
         ask(source)
-        watchPick(source, tries: 0)
+        watchPick(source, tries: 0, of: picks)
     }
 
     /// A window list from the host while a pick is out. The host drops a pick that comes while it
@@ -910,18 +1016,27 @@ final class StreamWindows: NSObject, NSWindowDelegate {
 
     /// A pick the host has not taken (it was switching, or the message went with a connection that
     /// moved) never changes `active`, so nothing would end the hold and every key would wait and be
-    /// dropped: asked again after 1.5 s, twice, then input goes to whatever streams.
-    private func watchPick(_ source: StreamSource, tries: Int) {
+    /// dropped: asked again after 1.5 s, twice, then input goes to whatever streams. A window that streams
+    /// still, 1.5 s after it was chosen again over another (`unsettled`), is where the host stayed.
+    private func watchPick(_ source: StreamSource, tries: Int, of pick: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            guard let self, self.requested == source, self.local(self.client.active) != source, self.client.connected else { return }
+            guard let self, self.picks == pick, self.requested == source, self.client.connected else { return }
+            if self.local(self.client.active) == source {
+                guard self.unsettled else { return }
+                windowLog("pick \(source): the host stayed on it")
+                self.input.flushHeld()
+                self.forgetPick()
+                self.attach(to: source)
+                return
+            }
             if tries < 2, self.open[source] != nil {
                 windowLog("pick \(source) not taken after 1.5 s; asking again")
                 OpenTiming.mark("not taken after 1.5 s: asked again")
                 self.ask(source)
-                self.watchPick(source, tries: tries + 1)
+                self.watchPick(source, tries: tries + 1, of: pick)
             } else {
                 windowLog("pick \(source) never taken; input goes on to \(self.client.active)")
-                self.requested = nil
+                self.forgetPick()
                 self.input.dropHeld()   // made for the window that never came: never typed into another
             }
         }
@@ -936,15 +1051,19 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         open[window.source] = nil
         router.register(window.source, nil)
         if case .window(let id) = window.source { sideFeeds.set(id, nil) }
+        if requested == window.source { input.dropHeld() }   // made for it
+        if lockDesktop == window.source { lockDesktop = nil }
         defer { requestSideStreams(); syncDock(); keep() }
         guard showing == window.source else { return }
         input.letGo()
+        input.dropHeld()
         input.removeFromSuperview()
         showing = nil
         // The next window of the other Mac's takes the stream, or nothing streams.
-        if let next = NSApp.orderedWindows.compactMap({ $0 as? StreamWindow }).first(where: { $0 !== window && !$0.isMiniaturized }) {
+        if let next = NSApp.orderedWindows.compactMap({ $0 as? StreamWindow }).first(where: { $0 !== window && !$0.isMiniaturized && open[$0.source] === $0 }) {
             next.makeKeyAndOrderFront(nil)
         } else if client.connected {
+            forgetPick()
             client.select(.none)
         }
     }
