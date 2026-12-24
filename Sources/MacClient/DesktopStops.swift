@@ -139,7 +139,9 @@ final class DesktopStops {
         guard let wanted = number(of: goal), wanted != client.hostDesktopDisplay, stepsLeft > 0 else { return finish() }
         // Only while the Desktop streams does the button step; anything else picks the Desktop first.
         guard client.active == .desktop else { return finish() }
-        guard steppedFrom == nil || steppedFrom != client.hostDesktopDisplay else { return }   // not landed yet
+        // The last step lands on the stop after the one it left, round to the first; anything else is a list from before it,
+        // and a step more would go past the one wanted (seen once in 15 runs, 2026-12-24).
+        if let from = steppedFrom, client.hostDesktopDisplay != from % max(client.hostDesktopDisplays ?? 1, 1) + 1 { return }
         steppedFrom = client.hostDesktopDisplay
         stepsLeft -= 1
         expire(after: 5)

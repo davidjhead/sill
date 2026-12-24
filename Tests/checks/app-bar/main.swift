@@ -61,6 +61,7 @@ func fits(_ room: CGFloat, _ front: Int?, _ wanted: String, line: Int = #line) {
 fits(340, 1, "012345 named")     // all fit exactly, the label counted
 fits(339, 1, "01234 named")      // one short
 fits(240, nil, "012345")         // no front app: no label's room
+fits(260, nil, "012345")         // nor is it named with room for one
 fits(300, 5, "01235 named")      // the front app takes the last place
 fits(300, 4, "01234 named")      // within the room it stays put
 fits(260, 4, "0124 named")       // the first one past the room too; four are enough for the label

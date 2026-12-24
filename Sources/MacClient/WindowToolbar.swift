@@ -179,7 +179,7 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
             + (client.hostRebuildDesk ? [refreshButton] : []) + (warning == nil ? [] : [warningButton])
         let taken = buttons.reduce(0) { $0 + $1.holder.fittingSize.width + 8 }
         let title = (window.title as NSString).size(withAttributes: [.font: NSFont.titleBarFont(ofSize: 0)]).width
-        appBar.fit(window.frame.width - taken - title - 120)   // the traffic lights and the gaps
+        appBar.fit(window.frame.width - taken - title - 96)   // the traffic lights and the gaps
     }
 
     /// The link warning's item, there only while the other Mac says the link is behind.

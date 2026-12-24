@@ -6,3 +6,4 @@
 - The bar at the top is black in light and dark on every window that shows the other Mac (`StreamWindow`: a transparent title bar over the window's black, the dark appearance). The launcher keeps its themes.
 - Limits: the other Mac does not say which display a window is on, so apps open on its own screens are listed too, and choosing one brings its window over. One icon an app: its other windows are not listed.
 - Checks: `app-bar` (new, with mutants); flow `appbar.flow`.
+- Found while testing: choosing the Virtual Desktop once went past it to the first screen (1 run of 15 of `appbar.flow`): `DesktopStops` took a list naming an earlier stop for the last step's landing and stepped again. It now waits for the stop a step leads to (5 s at most, as before).
