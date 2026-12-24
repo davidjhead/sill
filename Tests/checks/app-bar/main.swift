@@ -49,19 +49,28 @@ let none = AppBarModel.make(input, order: order, front: "Notes", query: "zzz")
 check(none.all.isEmpty && none.open.isEmpty && none.firstChoice == nil, "no match: nothing")
 check(AppBarModel.make(input, order: order, front: nil, query: "  ").firstChoice == nil, "spaces are no search")
 
-// The icons that fit.
-func ids(_ room: CGFloat, _ front: Int?) -> [String] {
-    let open = (0..<5).map { (i: Int) in AppBarModel.App(bundleID: "\(i)", name: "", front: i == front) }
-    return AppBarModel.shown(open, room: room, icon: 40, label: 100).map(\.bundleID)
+// The icons that fit: 40 points each, the front app's label 100 more.
+func fit(_ room: CGFloat, _ front: Int?) -> String {
+    let open = (0..<6).map { (i: Int) in AppBarModel.App(bundleID: "\(i)", name: "", front: i == front) }
+    let r = AppBarModel.shown(open, room: room, icon: 40, label: 100)
+    return r.apps.map(\.bundleID).joined() + (r.named ? " named" : "")
 }
-check(ids(300, 1) == ["0", "1", "2", "3", "4"], "all fit exactly, the label counted: \(ids(300, 1))")
-check(ids(299, 1) == ["0", "1", "2", "3"], "one short: \(ids(299, 1))")
-check(ids(200, nil) == ["0", "1", "2", "3", "4"], "no front app: no label's room: \(ids(200, nil))")
-check(ids(220, 4) == ["0", "1", "4"], "the front app takes the last place: \(ids(220, 4))")
-check(ids(220, 3) == ["0", "1", "3"], "the first one past the room too: \(ids(220, 3))")
-check(ids(220, 2) == ["0", "1", "2"], "the front app within the room stays put: \(ids(220, 2))")
-check(ids(140, 4) == ["4"], "room for one: the front app: \(ids(140, 4))")
-check(ids(139, 4).isEmpty && ids(-50, nil).isEmpty, "no room: none")
+func fits(_ room: CGFloat, _ front: Int?, _ wanted: String, line: Int = #line) {
+    check(fit(room, front) == wanted, "\(room) points, front \(front.map(String.init) ?? "none"): \(fit(room, front)), not \(wanted)", line: line)
+}
+fits(340, 1, "012345 named")     // all fit exactly, the label counted
+fits(339, 1, "01234 named")      // one short
+fits(240, nil, "012345")         // no front app: no label's room
+fits(300, 5, "01235 named")      // the front app takes the last place
+fits(300, 4, "01234 named")      // within the room it stays put
+fits(260, 4, "0124 named")       // the first one past the room too; four are enough for the label
+fits(259, 5, "012345")           // under four beside the label: no label, and all fit without it
+fits(120, 5, "015")              // still the front app, unnamed
+fits(40, 5, "5")                 // room for one: the front app
+fits(39, 5, "")
+fits(-50, nil, "")
+let two = [AppBarModel.App(bundleID: "a", name: "", front: true), AppBarModel.App(bundleID: "b", name: "")]
+check(AppBarModel.shown(two, room: 180, icon: 40, label: 100).named, "fewer than four open: named when they all fit")
 
 print("app-bar: \(checks) checks, \(failures) failures")
 exit(failures == 0 ? 0 : 1)

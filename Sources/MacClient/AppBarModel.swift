@@ -62,12 +62,16 @@ struct AppBarModel: Equatable {
 
     /// The icons that fit in `room` points, each `icon` wide and the front app's `label` more: the first ones, the front app
     /// always among them (in the last place when it would not be). The Apps panel lists them all.
-    static func shown(_ open: [App], room: CGFloat, icon: CGFloat, label: CGFloat) -> [App] {
+    /// `named`: whether the front app has its label: only where that leaves every icon, or `fewest`, their room.
+    static func shown(_ open: [App], room: CGFloat, icon: CGFloat, label: CGFloat) -> (apps: [App], named: Bool) {
         let front = open.firstIndex(where: \.front)
-        let n = max(0, Int((room - (front == nil ? 0 : label)) / icon))
-        guard n < open.count else { return open }
-        guard n > 0 else { return [] }
-        guard let front, front >= n else { return Array(open.prefix(n)) }
-        return Array(open.prefix(n - 1)) + [open[front]]
+        let beside = Int((room - label) / icon)
+        let named = front != nil && beside >= min(fewest, open.count)
+        let n = named ? beside : max(0, Int(room / icon))
+        guard n < open.count else { return (open, named) }
+        guard n > 0 else { return ([], false) }
+        guard let front, front >= n else { return (Array(open.prefix(n)), named) }
+        return (Array(open.prefix(n - 1)) + [open[front]], named)
     }
+    static let fewest = 4
 }

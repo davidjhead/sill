@@ -85,7 +85,7 @@ final class AppBar: NSObject {
         guard isShown else { AppPanel.shared.close(for: self); return }
         let model = self.model()
         let left = room - appsButton.holder.fittingSize.width - 9
-        let shown = AppBarModel.shown(model.open, room: left, icon: Self.iconWidth, label: Self.labelWidth)
+        let (shown, named) = AppBarModel.shown(model.open, room: left, icon: Self.iconWidth, label: Self.labelWidth)
         if shown.map(\.bundleID) != icons.map(\.id) {
             for (_, b) in icons { b.holder.removeFromSuperview() }
             icons = shown.map { app in
@@ -100,7 +100,7 @@ final class AppBar: NSObject {
         for (app, (_, button)) in zip(shown, icons) {
             if let icon = Self.icon(client.icons[app.bundleID], 20) { button.image = icon }
             button.state = app.front ? .on : .off
-            button.title = app.front ? Self.short(app.name) : ""
+            button.title = app.front && named ? Self.short(app.name) : ""
             button.setAccessibilityLabel(app.name + (app.front ? ", in front" : ""))
         }
         divider.isHidden = icons.isEmpty
