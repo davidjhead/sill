@@ -338,7 +338,7 @@ struct LauncherView: View, Equatable {
         .contentShape(Rectangle())
     }
 
-    static let appsHelp = "While the Desktop shows the Virtual Desktop, an app that isn’t running yet opens on it. Off: in a window of its own here"
+    static let appsHelp = "While the Desktop shows the Virtual Desktop, an app you open from here opens on it. Off: in windows of its own here"
 
     /// The Virtual Desktop's switches, the hidden sidebar's menu.
     @ViewBuilder private func virtualDesktopItems(_ on: Bool) -> some View {

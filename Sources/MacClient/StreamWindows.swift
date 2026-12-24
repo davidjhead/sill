@@ -751,6 +751,14 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     /// front one focused, when it has any (LauncherModel.openableWindows); with none, it is launched
     /// there and its first window streams here.
     func openApp(_ bundleID: String) {
+        // On the Virtual Desktop in use here, with Open apps on it: there, an app running already too (a launch: the other
+        // Mac brings its window over, and picks nothing), as the iPhone's Apps list does. A window's own tile still opens here.
+        if appsOpenOnDesktop {
+            windowLog("open app \(bundleID): on the Virtual Desktop")
+            client.launch(bundleID: bundleID)
+            open(.desktop)
+            return
+        }
         let theirs = LauncherModel.openableWindows(of: bundleID, in: client.windows)
         windowLog("open app \(bundleID): \(theirs.isEmpty ? "launching it" : "\(theirs.count) window(s) open there")")
         guard let front = theirs.first else {
@@ -760,6 +768,12 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         }
         for w in theirs.dropFirst().reversed() { open(.window(w.id), focus: false) }
         open(.window(front.id), focus: true)
+    }
+
+    /// Whether an app chosen here opens on the other Mac's Virtual Desktop: the Desktop window streams it, and the other Mac
+    /// says apps open on it (HostSettingsState.opensAppsOnVirtualDesktop).
+    private var appsOpenOnDesktop: Bool {
+        client.active == .desktop && open[.desktop] != nil && stops.onVirtual && client.settings.host?.opensAppsOnVirtualDesktop == true
     }
 
     func closeAll() {
@@ -895,7 +909,8 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         }
         let ids = Set(list.map(\.id))
         // New windows of an app open here open by themselves: in front when the app is the one in use.
-        if let seen = known, client.connected {
+        // Not while apps open on the Virtual Desktop: theirs show in its window.
+        if let seen = known, client.connected, !appsOpenOnDesktop {
             let openApps = Set(open.keys.compactMap { source -> String? in
                 guard case .window(let id) = source else { return nil }
                 return client.windows.first { $0.id == id }?.bundleID ?? appOf[id]
