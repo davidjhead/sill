@@ -16,7 +16,7 @@ MUTANTS = [
     ("spaces a search", "!query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty", "!query.isEmpty"),
     ("no room for the label", "(front == nil ? 0 : label)", "0"),
     ("always the label's room", "(front == nil ? 0 : label)", "label"),
-    ("the front app cut off", "guard let front, front >= n else { return Array(open.prefix(n)) }", "return Array(open.prefix(n))"),
+    ("the front app cut off", "guard let front, front >= n else { return Array(open.prefix(n)) }", "guard let front, front < 0 else { return Array(open.prefix(n)) }"),
     ("one past the room", "front >= n else", "front > n else"),
     ("open here lost", "openHere: a.openHere", "openHere: false"),
 ]

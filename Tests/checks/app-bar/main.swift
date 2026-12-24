@@ -51,7 +51,7 @@ check(AppBarModel.make(input, order: order, front: nil, query: "  ").firstChoice
 
 // The icons that fit.
 func ids(_ room: CGFloat, _ front: Int?) -> [String] {
-    let open = (0..<5).map { AppBarModel.App(bundleID: "\($0)", name: "", front: $0 == front) }
+    let open = (0..<5).map { (i: Int) in AppBarModel.App(bundleID: "\(i)", name: "", front: i == front) }
     return AppBarModel.shown(open, room: room, icon: 40, label: 100).map(\.bundleID)
 }
 check(ids(300, 1) == ["0", "1", "2", "3", "4"], "all fit exactly, the label counted: \(ids(300, 1))")
