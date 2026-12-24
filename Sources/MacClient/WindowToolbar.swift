@@ -19,6 +19,8 @@ import StreamProtocol
 ///   its Virtual Desktop too (DesktopStops), the one Desktop that can be scaled.
 /// - Refresh: the other Mac makes its hidden displays again, where it has them.
 /// - Launcher.
+/// In the middle, only while a Desktop shows the other Mac's Virtual Desktop: the app bar (AppBar), its apps' search and
+/// the apps open there.
 /// And at the left of them, only while the other Mac says the link can't carry the quality (LinkWarning),
 /// an orange warning whose menu says so and offers the quality it recommends.
 /// Resting the pointer on any of them shows its tooltip card (ToolbarTip, `tip(_:)`).
@@ -33,7 +35,9 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     var scaling: (() -> StreamScaling?)?
     var onScale: ((Double) -> Void)?
     /// A Desktop's stops; nil for an app's window.
-    var stops: DesktopStops?
+    var stops: DesktopStops? { didSet { appBar.stops = stops } }
+    /// The Virtual Desktop's apps, in the middle of its window's toolbar.
+    let appBar: AppBar
     // Every button is a view of Sill Viewer's own (ToolbarButton), so each can show its tooltip card
     // (ToolbarTip) and look the same, lit or not.
     private let keysButton = ToolbarButton(.toggle, symbol: "command", label: "Command Keys to the Other Mac")
@@ -52,6 +56,7 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     /// The link warning shown now (nil: no warning item).
     private(set) var warning: AwayCopy.Callout?
 
+    static let apps = NSToolbarItem.Identifier("sill.apps")
     static let keys = NSToolbarItem.Identifier("sill.keys")
     static let gestures = NSToolbarItem.Identifier("sill.gestures")
     static let shape = NSToolbarItem.Identifier("sill.shape")
@@ -65,6 +70,7 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         self.window = window
         self.client = client
         self.desktop = desktop
+        appBar = AppBar(window: window, client: client)
         super.init()
         keysButton.onPress = { [weak self] in self?.toggleKeys() }
         shapeButton.onPress = { DesktopSizing.keepsShape.toggle() }
@@ -89,6 +95,7 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
+        toolbar.centeredItemIdentifiers = [Self.apps]
         window.toolbar = toolbar
         window.toolbarStyle = .unifiedCompact
         NotificationCenter.default.addObserver(self, selector: #selector(update), name: SystemKeyTap.changed, object: nil)
@@ -101,10 +108,17 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { items }
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { items + [Self.linkWarning] }
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { items + [Self.linkWarning] + (desktop ? [Self.apps] : []) }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
                  willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        if id == Self.apps {
+            let item = NSToolbarItem(itemIdentifier: id)
+            item.view = appBar.view
+            item.label = "Apps"
+            item.visibilityPriority = .high
+            return item
+        }
         let (button, label): (ToolbarButton, String)
         switch id {
         case Self.keys: (button, label) = (keysButton, "Command Keys")
@@ -142,6 +156,30 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         }
         showRefresh()
         showWarning()
+        showApps()
+    }
+
+    /// The app bar's item, there only while this Desktop shows the Virtual Desktop.
+    private func showApps() {
+        guard desktop, let toolbar = window?.toolbar else { return }
+        let index = toolbar.items.firstIndex { $0.itemIdentifier == Self.apps }
+        if appBar.isShown, index == nil {
+            toolbar.insertItem(withItemIdentifier: Self.apps, at: 0)
+        } else if !appBar.isShown, let index {
+            toolbar.removeItem(at: index)
+        }
+        fitApps()
+    }
+
+    /// The app bar's room: the window's width less its buttons and title, so its icons never push a button away.
+    func fitApps() {
+        guard let window else { return }
+        guard appBar.isShown else { return appBar.update() }   // closes its panel
+        let buttons = [keysButton, shapeButton, gestureButton, qualityButton, sizeButton, launcherButton]
+            + (client.hostRebuildDesk ? [refreshButton] : []) + (warning == nil ? [] : [warningButton])
+        let taken = buttons.reduce(0) { $0 + $1.holder.fittingSize.width + 8 }
+        let title = (window.title as NSString).size(withAttributes: [.font: NSFont.titleBarFont(ofSize: 0)]).width
+        appBar.fit(window.frame.width - taken - title - 120)   // the traffic lights and the gaps
     }
 
     /// The link warning's item, there only while the other Mac says the link is behind.
@@ -151,7 +189,8 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         let index = toolbar.items.firstIndex { $0.itemIdentifier == Self.linkWarning }
         warning = now
         if now != nil, index == nil {
-            toolbar.insertItem(withItemIdentifier: Self.linkWarning, at: 1)   // after the flexible space
+            // Before the first button, after the flexible space.
+            toolbar.insertItem(withItemIdentifier: Self.linkWarning, at: toolbar.items.firstIndex { $0.itemIdentifier == Self.keys } ?? 0)
         } else if now == nil, let index {
             toolbar.removeItem(at: index)
         }
@@ -240,6 +279,7 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
         case "shape": DesktopSizing.keepsShape.toggle()
         case "launcher": onLauncher?()
         case "refresh": onRefresh?()
+        case "apps": appBar.togglePanel()
         default: return false
         }
         return true
@@ -382,6 +422,8 @@ final class ToolbarButton: NSButton {
     var tip: (() -> ToolbarTipContent?)?
     /// The symbol keeps its own colours (the link warning's orange triangle).
     var keepsSymbolColours = false { didSet { paint() } }
+    /// A click on it acts though another window has the keyboard, rather than only bringing its window forward (the app bar).
+    var takesFirstClick = false
     private var hovered = false
 
     init(_ kind: Kind, symbol: String, label: String) {
@@ -419,6 +461,8 @@ final class ToolbarButton: NSButton {
             onPress?()
         }
     }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { takesFirstClick || super.acceptsFirstMouse(for: event) }
 
     override func mouseDown(with event: NSEvent) {
         ToolbarTip.shared.hide()

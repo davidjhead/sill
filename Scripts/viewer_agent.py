@@ -14,7 +14,8 @@ synthetic host opens no app it is asked to launch and posts no input. Logs: OUT/
 
 --locked: the host's screen reads locked until `send OUT unlock` (SILL_TEST_LOCKED_FILE).
 --displays: two Desktop stops, as a Mac with a second display (SILL_TEST_DISPLAYS).
---virtual: --displays, and the Virtual Desktop on, a third stop only said to be made (SILL_TEST_VIRTUAL_DESKTOP).
+--virtual: --displays, and the Virtual Desktop on, a third stop only said to be made (SILL_TEST_VIRTUAL_DESKTOP), its apps
+  said too (SILL_TEST_VD_APPS): one launched there opens nothing.
 --screen: the host lists this Mac's real windows (asks macOS for screen recording; off by default).
 
 The Viewer's commands are AgentHarness's (state, tree, press, menu, type, key, launcher, snap, wait,
@@ -67,7 +68,10 @@ def start(out, flags):
     env["SILL_TEST_LOCKED_FILE"] = lock
     virtual = "--virtual" in flags
     if virtual or "--displays" in flags: env["SILL_TEST_DISPLAYS"] = DISPLAYS
-    if virtual: env["SILL_TEST_VIRTUAL_DESKTOP"] = "1"
+    if virtual:
+        env["SILL_TEST_VIRTUAL_DESKTOP"] = "1"
+        # Its apps only said: a launch on the Virtual Desktop opens nothing on this Mac.
+        env["SILL_TEST_VD_APPS"] = "Notes:closed:1100x700@200,150:1.5;wait=3"
     host = subprocess.Popen(["nice", "-n", "10", HOST, "--synthetic"] + (["--virtual-desktop"] if virtual else []), stdout=open(os.path.join(out, "host.log"), "w"),
                             stderr=subprocess.STDOUT, env=env, start_new_session=True)
     port = None

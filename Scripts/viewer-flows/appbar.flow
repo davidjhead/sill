@@ -1,0 +1,37 @@
+# The app bar over the other Mac's Virtual Desktop (AppBar): there only while the Desktop window shows it, never on a screen;
+# its Apps panel searches every app, and a choice opens it on the Virtual Desktop, with no window of its own here. The bar
+# at the top of the window is black.
+start-flags --virtual
+wait apps 30
+click 75 242
+wait stream 15
+wait desktopshape 15
+expect streamWindows.0.black == true
+expect streamWindows.0.toolbar !contains sill.apps
+size Virtual Desktop
+wait virtualdesktop 15
+expect streamWindows.0.toolbar contains sill.apps
+view size 1200 800
+expect viewport == 1200x800 at 0.0
+snap appbar.png all
+toolbar apps
+expect appsPanel.shown == true
+expect appsPanel.apps contains Calculator
+snap appspanel.png apps
+apps type calcul
+expect appsPanel.first == com.apple.calculator
+expect appsPanel.apps !contains Safari
+snap appspanel-search.png apps
+apps pick
+expect appsPanel.shown == false
+expect active == desktop
+expect streamWindows.0.virtualDesktop == true
+expect streamWindows.0.title contains Desktop
+toolbar apps
+expect appsPanel.shown == true
+toolbar apps
+expect appsPanel.shown == false
+size DELL U2723QE
+wait screen 15
+expect streamWindows.0.toolbar !contains sill.apps
+expect streamWindows.0.toolbar contains sill.launcher

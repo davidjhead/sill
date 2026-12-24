@@ -397,6 +397,10 @@ final class StreamInputView: NSView {
 
     // MARK: Keys
 
+    /// ⌃⌘A, and whether it is a held key's repeat: true when this window took it (the Virtual Desktop's Apps panel), false
+    /// when it goes to the other Mac.
+    var onAppsShortcut: ((_ isRepeat: Bool) -> Bool)?
+
     @objc private func windowKeyChanged() {
         if window?.isKeyWindow == true { startKeys() } else { stopKeys() }
     }
@@ -425,6 +429,7 @@ final class StreamInputView: NSView {
                 self.window?.makeFirstResponder(nil)
                 return nil
             }
+            if AppsShortcut.matches(event), self.onAppsShortcut?(event.isARepeat) == true { return nil }
             self.forward(event.type, keyCode: event.keyCode, flags: event.modifierFlags, isRepeat: event.type == .keyDown && event.isARepeat)
             return nil
         }

@@ -381,6 +381,17 @@ enum AgentHarness {
             // capture on|off: the launcher's Capture shortcuts switch (every open window follows).
             SystemKeyTap.shared.enabled = words.dropFirst().first == "on"
             settle { ok(state(app)) }
+        case "apps":
+            // apps type <query> | pick | own: the Apps panel (AppPanel) of the Virtual Desktop's app bar, opened with
+            // `toolbar apps`: a search typed, or Return (⌥Return) pressed on it.
+            guard AppPanel.shared.isShown else { return fail("the Apps panel is not shown") }
+            switch words.dropFirst().first {
+            case "type": AppPanel.shared.typeForTest(words.dropFirst(2).joined(separator: " "))
+            case "pick": AppPanel.shared.chooseForTest(ownWindow: false)
+            case "own": AppPanel.shared.chooseForTest(ownWindow: true)
+            default: return fail("apps type <query> | pick | own")
+            }
+            settle { ok(state(app)) }
         case "statusmenu":
             // statusmenu favourites|recent <title>: the menu bar menu's item chosen (a harness run has no
             // status item, so its submenus are built as the menu builds them).
@@ -454,6 +465,8 @@ enum AgentHarness {
                 info["placeholder"] = !w.placeholder.isHidden   // the last session's thumbnail, until its first picture
                 info["toolbar"] = w.toolbar?.items.map(\.itemIdentifier.rawValue) ?? []
                 info["desktop"] = w.isDesktop
+                info["appBar"] = w.toolbarController?.appBar.iconsForTest ?? []
+                info["black"] = w.titlebarAppearsTransparent && w.backgroundColor == .black && w.effectiveAppearance.name == .darkAqua
                 info["virtualDesktop"] = w.onVirtualDesktop
                 info["sizeMenu"] = w.toolbarController?.sizeMenuForTest ?? []
                 let content = w.contentLayoutRect.size
@@ -500,6 +513,8 @@ enum AgentHarness {
                 "recent": model.recent.map(\.name),
             ],
             "streamWindows": streams,
+            "appsPanel": ["shown": AppPanel.shared.isShown, "open": AppPanel.shared.openForTest, "apps": AppPanel.shared.allForTest,
+                          "first": AppPanel.shared.firstForTest],
             "keepDesktopShape": DesktopSizing.keepsShape,
             "tip": ToolbarTip.shared.shown.map { c -> [String: Any] in
                 let card = ToolbarTip.shared.cardForTest
@@ -523,6 +538,7 @@ enum AgentHarness {
         case "launcher": app.launcher.windowForTest
         case "key": keyWindow(app)
         case "tip": ToolbarTip.shared.panelForTest
+        case "apps": AppPanel.shared.windowForTest
         default: NSApp.windows.first { $0.isVisible && $0.title == which }
         }
     }

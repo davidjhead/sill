@@ -144,6 +144,8 @@ final class SystemKeyTap {
            flags.intersection([.control, .option, .command]) == [.control, .option, .command] {
             return Unmanaged.passUnretained(event)
         }
+        // ⌃⌘A on the Virtual Desktop too (AppsShortcut).
+        if AppsShortcut.matches(ns), (view.window as? StreamWindow)?.onVirtualDesktop == true { return Unmanaged.passUnretained(event) }
         view.forward(ns.type, keyCode: ns.keyCode, flags: flags, isRepeat: ns.type == .keyDown && ns.isARepeat, via: "tap")
         return nil
     }

@@ -179,6 +179,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         // The display view decodes too, for the picture's geometry (input), but never shows: each
         // window's own layer is its picture, the main stream's while it is focused.
         input.display.isHidden = true
+        input.onAppsShortcut = { [weak self] isRepeat in self?.toggleApps(isRepeat: isRepeat) ?? false }
         input.viewportAllowed = { [weak self] in
             guard let self, let window = self.input.window as? StreamWindow else { return false }
             return window.source == self.local(self.client.active) && window.source == self.showing
@@ -335,6 +336,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         toolbar.onScale = { [weak self, weak window] scale in if let window { self?.setScale(scale, for: window) } }
         toolbar.stops = window.isDesktop ? stops : nil
         toolbar.onLauncher = { [weak self] in self?.onShowLauncher?() }
+        toolbar.appBar.onPick = { [weak self] app, own in self?.openFromBar(app, ownWindow: own) }
         window.toolbarController = toolbar
         if case .window(let id) = source {
             window.container.over = { [weak self] info, at in self?.dragOver(info, at: at, window: id) ?? [] }
@@ -350,6 +352,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         }
         window.onVirtualDesktop = showsVirtualDesktop(window)
         window.title = title(source)
+        toolbar.update()   // the app bar, on the Virtual Desktop
         window.placeholder.image = thumbnail(source)
         if case .window(let id) = source {
             sideFeeds.set(id, window.side.feed)
@@ -554,7 +557,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
 
     /// The Desktop went to the Virtual Desktop or back to a screen (`virtual`), or its stops changed.
     private func stopsChanged(virtual: Bool) {
-        defer { updateToolbars() }
+        defer { updateToolbars(); openBarApp() }
         if virtual, stops.onVirtual { closedHere.opened(.desktop) }   // turned on from the settings: it shows
         guard virtual, let window = open[.desktop] else { return }
         window.onVirtualDesktop = stops.onVirtual
@@ -772,6 +775,46 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         open(.window(front.id), focus: true)
     }
 
+    /// An app chosen in the Virtual Desktop's app bar (AppBar). It opens there, as `openApp` does; with an app's window streaming
+    /// instead (the bar was clicked in a window behind it), the Desktop comes back first and the app is asked for once it
+    /// streams, since the other Mac opens an app on its Virtual Desktop only while that shows. `ownWindow` (⌥): the app's
+    /// windows open as windows of this Mac; one with none there is opened on the Virtual Desktop all the same.
+    func openFromBar(_ bundleID: String, ownWindow: Bool) {
+        LauncherMemory.shared.used(bundleID)
+        barApp = nil
+        let theirs = LauncherModel.openableWindows(of: bundleID, in: client.windows)
+        if ownWindow, let front = theirs.first {
+            windowLog("app bar: \(bundleID) in its own windows")
+            for w in theirs.dropFirst().reversed() { open(.window(w.id), focus: false) }
+            open(.window(front.id), focus: true)
+            return
+        }
+        guard stops.opensApps == true, open[.desktop] != nil, client.active != .desktop || requested != nil else {
+            return openApp(bundleID)
+        }
+        windowLog("app bar: \(bundleID) once the Virtual Desktop streams")
+        barApp = (bundleID, Date())
+        open(.desktop)
+    }
+    /// The app the bar was asked for while the Desktop was not streaming.
+    private var barApp: (id: String, at: Date)?
+
+    /// The Virtual Desktop streams again: the app the bar was asked for meanwhile, within 8 s.
+    private func openBarApp() {
+        guard let app = barApp else { return }
+        guard Date().timeIntervalSince(app.at) < 8 else { barApp = nil; return }
+        guard requested == nil, appsOpenOnDesktop else { return }
+        barApp = nil
+        openApp(app.id)
+    }
+
+    /// ⌃⌘A on the Virtual Desktop: its Apps panel. False anywhere else, where the keys go to the other Mac.
+    private func toggleApps(isRepeat: Bool) -> Bool {
+        guard let bar = (input.window as? StreamWindow)?.toolbarController?.appBar, bar.isShown else { return false }
+        if !isRepeat { bar.togglePanel() }
+        return true
+    }
+
     /// Whether an app chosen here opens on the other Mac's Virtual Desktop: the Desktop window streams it, and the other Mac
     /// says apps open on it (HostSettingsState.opensAppsOnVirtualDesktop).
     private var appsOpenOnDesktop: Bool {
@@ -795,6 +838,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         withheld = false
         unlockSettling = false
         lockDesktop = nil
+        barApp = nil
     }
 
     private func forgetPick() {
@@ -899,6 +943,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         if open[active] == nil { open(active) }
         attach(to: active)
         requestSideStreams()
+        openBarApp()
     }
 
     /// A window the host no longer lists has closed there (a moment's absence is the host's to wait
@@ -1132,6 +1177,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
                 self.input.flushHeld()
                 self.forgetPick()
                 self.attach(to: source)
+                self.openBarApp()
                 return
             }
             if tries < 2, self.open[source] != nil {
@@ -1152,6 +1198,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     /// while it switches (handlePick), so one it still has not taken is made again, or it goes on capturing a closed window.
     private func streamNothing(tries: Int = 0) {
         guard client.connected else { return }
+        barApp = nil
         forgetPick()
         client.select(.none)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
@@ -1205,6 +1252,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     }
 
     func windowDidResize(_ notification: Notification) {
+        (notification.object as? StreamWindow)?.toolbarController?.fitApps()
         guard let window = notification.object as? StreamWindow, window.source == showing else { return }
         input.sendViewport(after: 0.25)
     }
@@ -1400,6 +1448,11 @@ final class StreamWindow: NSWindow {
         isReleasedWhenClosed = false
         tabbingMode = .disallowed
         backgroundColor = .black
+        // The bar at its top is black in light and dark (David, 2026-12-24): the title bar draws nothing of its own over the
+        // window's black, and its title and buttons are the dark appearance's.
+        titlebarAppearsTransparent = true
+        titlebarSeparatorStyle = .none
+        appearance = NSAppearance(named: .darkAqua)
         container.wantsLayer = true
         container.layer?.backgroundColor = NSColor.black.cgColor
         placeholder.imageScaling = .scaleProportionallyUpOrDown
