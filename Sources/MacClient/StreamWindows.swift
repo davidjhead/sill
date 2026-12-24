@@ -1153,10 +1153,9 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         guard let window = notification.object as? StreamWindow else { return }
         open[window.source] = nil
         closedHere.closed(window.source, listed: stillThere(window.source))
-        if requested == window.source {   // asked for and not here yet: nothing waits for it now
-            forgetPick()
-            input.dropHeld()
-        }
+        // Asked for and not here yet: what waited for it goes nowhere. The pick itself is not forgotten: the other Mac may
+        // still switch there, so the window focused next, streaming already or not, picks and holds its input (`focused`).
+        if requested == window.source { input.dropHeld() }
         router.register(window.source, nil)
         if case .window(let id) = window.source { sideFeeds.set(id, nil) }
         if lockDesktop == window.source { lockDesktop = nil }
