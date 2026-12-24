@@ -202,34 +202,27 @@ final class StreamInputView: NSView {
     /// Whether the host is still switching to this view's window (StreamWindows): input made now
     /// would land in the window it streamed before, the other app's, so it waits.
     var holding: () -> Bool = { false }
-    private var held: [InputEvent] = []
-    private var heldSince: Double?
+    private var held = HeldInput()
 
-    /// Every input this view makes: sent, or held while the host switches (at most 2 s, then dropped
-    /// rather than typed into the wrong app). Pointer moves held collapse to the latest.
+    /// Every input this view makes: sent, or held while the host switches (HeldInput: at most 2 s, then
+    /// dropped rather than typed into the wrong app).
     private func emit(_ event: InputEvent) {
         guard !LocalHostInput.current else { return }   // this Mac's own host posted it: never back out
-        guard holding() else { client.sendInput(event); return }
-        let now = ProcessInfo.processInfo.systemUptime
-        if let since = heldSince, now - since > 2 { held.removeAll(); heldSince = nil }
-        if heldSince == nil { heldSince = now }
-        if case .pointer(.move, _, _) = event, case .pointer(.move, _, _)? = held.last { held.removeLast() }
-        if held.count < 500 { held.append(event) }
+        sendOrHold(event)
     }
 
-    /// What waited for a switch that never came: dropped.
-    func dropHeld() {
-        held.removeAll()
-        heldSince = nil
+    private func sendOrHold(_ event: InputEvent) {
+        if let now = held.take(event, holding: holding(), now: ProcessInfo.processInfo.systemUptime) { client.sendInput(now) }
     }
+
+    /// What waited for a window that will not stream now: dropped.
+    func dropHeld() { held.drop() }
+
+    /// The host was asked for this view's window again: what waits goes on waiting.
+    func renewHeld() { held.renew(now: ProcessInfo.processInfo.systemUptime) }
 
     /// The host has switched to this view's window: what waited goes, in order.
-    func flushHeld() {
-        let events = held
-        held.removeAll()
-        heldSince = nil
-        events.forEach { client.sendInput($0) }
-    }
+    func flushHeld() { held.flush().forEach { client.sendInput($0) } }
 
     // MARK: The cursor
 
@@ -481,14 +474,15 @@ final class StreamInputView: NSView {
     }
 
     /// Every key and button this view has down goes up: the keyboard went elsewhere, or the session ended.
+    /// The up of a press still held for a switch waits behind it (HeldInput).
     func letGo() {
         for usage in keysDown.sorted() {   // keys first, then the modifiers (0xE0 up) they were typed with
-            client.sendInput(.key(hidUsage: usage, down: false, modifiers: 0))
+            sendOrHold(.key(hidUsage: usage, down: false, modifiers: 0))
         }
         keysDown.removeAll()
-        if leftDown { leftDown = false; client.sendInput(.pointer(.leftUp, x: 0.5, y: 0.5)) }
-        if rightDown { rightDown = false; client.sendInput(.pointer(.rightUp, x: 0.5, y: 0.5)) }
-        if middleDown { middleDown = false; client.sendInput(.pointer(.middleUp, x: 0.5, y: 0.5)) }
+        if leftDown { leftDown = false; sendOrHold(.pointer(.leftUp, x: 0.5, y: 0.5)) }
+        if rightDown { rightDown = false; sendOrHold(.pointer(.rightUp, x: 0.5, y: 0.5)) }
+        if middleDown { middleDown = false; sendOrHold(.pointer(.middleUp, x: 0.5, y: 0.5)) }
     }
 
     deinit {
