@@ -12,8 +12,20 @@ MUTANTS = [
     ("a launch forgets all", "for id in windows { sources.remove(.window(id)) }", "sources.removeAll()"),
     ("the lock screen stays closed", "if locked, case .desktop = source { return true }", ""),
     ("anything opens on a locked Mac", "if locked, case .desktop = source { return true }", "if locked { return true }"),
-    ("kept across sessions", "mutating func forgetAll() { sources.removeAll() }", "mutating func forgetAll() { }"),
+    ("kept across sessions", "mutating func forgetAll() { self = ClosedHere() }", "mutating func forgetAll() { }"),
     ("always opens", "return !sources.contains(source)", "return true"),
+    ("every stream its own", "return own\n", "return true\n"),
+    ("no stream its own", "return own\n", "return false\n"),
+    ("an ask never old", "now - $0 <= Self.late", "now - $0 <= .infinity"),
+    ("an ask counted twice", "else { asked[source] = nil }", "else { }"),
+    ("an earlier ask still comes", "if wanted { asked.removeAll(); nothingAsked = nil }", "if wanted { asked[source] = nil; nothingAsked = nil }"),
+    ("nothing waited for after a window came", "if wanted { asked.removeAll(); nothingAsked = nil }", "if wanted { asked.removeAll() }"),
+    ("nothing keeps the asks", "if let at = nothingAsked { asked = asked.filter { $0.value > at } }", ""),
+    ("nothing forgets every ask", "asked = asked.filter { $0.value > at }", "_ = at; asked.removeAll()"),
+    ("the last nothing counts", "nothingAsked = nothingAsked ?? now", "nothingAsked = now"),
+    ("nothing never answered", "            nothingAsked = nil\n", ""),
+    ("a close in the lock forgotten", "{ returning.insert(source) }", "{ _ = source }"),
+    ("the unlock never over", "{ returning.removeAll() }", "{ }"),
 ]
 caught = 0
 for name, old, new in MUTANTS:

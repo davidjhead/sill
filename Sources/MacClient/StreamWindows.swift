@@ -346,6 +346,8 @@ final class StreamWindows: NSObject, NSWindowDelegate {
             window.container.onBackgroundPress = { [weak self, weak window] event in
                 guard let self, let window else { return }
                 self.heldPress = (window.source, event.locationInWindow, Date())
+                // The key one already, its stream gone to what another device chose: no focus change says so.
+                if window.isKeyWindow { self.focused(window) }
                 window.makeKeyAndOrderFront(nil)
                 NSApp.activate()
             }
@@ -891,6 +893,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             guard let self, self.unlockSettling else { return }
             self.unlockSettling = false
+            self.closedHere.unlockOver()
             self.windowsChanged(self.client.windows)   // one really closed meanwhile closes here now
             self.keep()
         }
@@ -907,6 +910,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
 
     private func activeChanged(_ active: StreamSource) {
         windowLog("host streams \(active) (requested \(String(describing: requested)), showing \(String(describing: showing)))")
+        let own = closedHere.came(active, wanted: active == requested && !unsettled, now: ProcessInfo.processInfo.systemUptime)
         guard client.connected, active != .none else { return }
         if withheld {
             // The lock screen, or its placeholder: in the Desktop's window, without taking the front from
@@ -929,10 +933,18 @@ final class StreamWindows: NSObject, NSWindowDelegate {
             return
         }
         // Closed here while the other Mac was still on its way to it: it stays closed, and what is in use here streams.
+        // Or another device chose it: it stays closed too, and the stream is that device's until a window here is chosen
+        // (a click in it, `onBackgroundPress`); what is typed here meanwhile goes nowhere, never into that window.
         if open[active] == nil, !closedHere.opens(active, locked: client.lockWhy != nil) {
-            windowLog("\(active) was closed here: not opened again")
+            windowLog("\(active) was closed here: not opened again\(own ? "" : ", another device streams it")")
             forgetPick()
             input.dropHeld()
+            guard own else {
+                input.letGo()
+                input.removeFromSuperview()
+                showing = nil
+                return
+            }
             if let showing, open[showing] != nil { pick(showing) } else { streamNothing() }
             return
         }
@@ -1142,6 +1154,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     /// The host asked for `source`: a Desktop window is the Desktop on its display.
     private func ask(_ source: StreamSource) {
         askedAt = ProcessInfo.processInfo.systemUptime
+        closedHere.ask(source, now: askedAt)
         wakeDisplay()
         if let d = display(of: source) {
             if client.desktopDisplay != d.id { client.pickDisplay(d.id) }
@@ -1200,9 +1213,11 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         guard client.connected else { return }
         barApp = nil
         forgetPick()
+        closedHere.ask(.none, now: ProcessInfo.processInfo.systemUptime)
         client.select(.none)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             guard let self, tries < 3, self.client.connected, self.showing == nil, self.requested == nil,
+                  self.closedHere.nothingIsOut,   // it has streamed nothing since: what it streams now is another device's
                   self.client.active != .none, self.open[self.local(self.client.active)] == nil,
                   !self.closedHere.opens(self.local(self.client.active), locked: self.client.lockWhy != nil) else { return }
             windowLog("still streams \(self.client.active) after its window closed: asking again for nothing")
@@ -1216,7 +1231,8 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? StreamWindow else { return }
         open[window.source] = nil
-        closedHere.closed(window.source, listed: stillThere(window.source))
+        closedHere.closed(window.source, listed: withheld || stillThere(window.source))   // a locked Mac lists no window
+        if withheld || unlockSettling { closedHere.closedWhileLocked(window.source) }
         // Asked for and not here yet: what waited for it goes nowhere. The pick itself is not forgotten: the other Mac may
         // still switch there, so the window focused next, streaming already or not, picks and holds its input (`focused`).
         if requested == window.source { input.dropHeld() }
