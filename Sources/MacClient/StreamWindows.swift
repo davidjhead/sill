@@ -755,6 +755,8 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         // Mac brings its window over, and picks nothing), as the iPhone's Apps list does. A window's own tile still opens here.
         if appsOpenOnDesktop {
             windowLog("open app \(bundleID): on the Virtual Desktop")
+            // One it cannot bring there (in full screen) it picks as before, and that window opens here.
+            closedHere.launched(windows: appOf.filter { $0.value == bundleID }.map(\.key))
             client.launch(bundleID: bundleID)
             open(.desktop)
             return
