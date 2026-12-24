@@ -42,6 +42,8 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     private var requested: StreamSource?
     /// When `requested` was last asked for (uptime), for `listCame`.
     private var askedAt: TimeInterval = 0
+    /// What the person closed here, which only a choice opens again.
+    private var closedHere = ClosedHere()
     /// A Dock icon per remote app with a window open here.
     let dock = DockProxies()
     /// The other Mac's Virtual Desktop in the Desktop window: whether it shows, and going to it.
@@ -285,6 +287,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         windowLog("open \(source) focus \(focus) (already open: \(open[source] != nil))")
         if focus { dockAskedAt = Date() }   // a window brought forward here: Sill Viewer's activation is for it
         guard source != .none else { return }
+        closedHere.opened(source)
         if let window = open[source] {
             if window.isMiniaturized { window.deminiaturize(nil) }
             if focus { window.makeKeyAndOrderFront(nil); NSApp.activate() } else { window.orderFront(nil) }
@@ -526,6 +529,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     /// The Desktop went to the Virtual Desktop or back to a screen (`virtual`), or its stops changed.
     private func stopsChanged(virtual: Bool) {
         defer { updateToolbars() }
+        if virtual, stops.onVirtual { closedHere.opened(.desktop) }   // turned on from the settings: it shows
         guard virtual, let window = open[.desktop] else { return }
         window.onVirtualDesktop = stops.onVirtual
         applyShape(window, adjust: true)   // resized freely on the Virtual Desktop, which follows; back at the screen's shape
@@ -723,7 +727,11 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     func openApp(_ bundleID: String) {
         let theirs = LauncherModel.openableWindows(of: bundleID, in: client.windows)
         windowLog("open app \(bundleID): \(theirs.isEmpty ? "launching it" : "\(theirs.count) window(s) open there")")
-        guard let front = theirs.first else { client.launch(bundleID: bundleID); return }
+        guard let front = theirs.first else {
+            closedHere.launched(windows: appOf.filter { $0.value == bundleID }.map(\.key))
+            client.launch(bundleID: bundleID)
+            return
+        }
         for w in theirs.dropFirst().reversed() { open(.window(w.id), focus: false) }
         open(.window(front.id), focus: true)
     }
@@ -734,6 +742,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         for window in open.values { window.delegate = nil; window.close() }
         open.removeAll()
         known = nil
+        closedHere.forgetAll()
         sideFeeds.removeAll()
         client.requestSideStreams([], wholeApp: true, screen: Self.largestScreen)
         dock.quitAll()
@@ -767,6 +776,14 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         // A focus the host dropped while it switched: asked for again, once its list has come.
         if let wanted = requested, wanted != active, (NSApp.keyWindow as? StreamWindow)?.source == wanted, open[wanted] != nil {
             pick(wanted)
+            return
+        }
+        // Closed here while the other Mac was still on its way to it: it stays closed, and what is in use here streams.
+        if open[active] == nil, !closedHere.opens(active, locked: client.lockWhy != nil) {
+            windowLog("\(active) was closed here: not opened again")
+            requested = nil
+            input.dropHeld()
+            if let showing, open[showing] != nil { pick(showing) } else { streamNothing() }
             return
         }
         requested = nil
@@ -997,12 +1014,31 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     }
 
 
+    /// Nothing streams any more: the last window of the other Mac's closed here. The other Mac drops a request that comes
+    /// while it switches (handlePick), so one it still has not taken is made again, or it goes on capturing a closed window.
+    private func streamNothing(tries: Int = 0) {
+        guard client.connected else { return }
+        client.select(.none)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, tries < 3, self.client.connected, self.showing == nil, self.requested == nil,
+                  self.client.active != .none, self.open[self.local(self.client.active)] == nil,
+                  !self.closedHere.opens(self.local(self.client.active), locked: self.client.lockWhy != nil) else { return }
+            windowLog("still streams \(self.client.active) after its window closed: asking again for nothing")
+            self.streamNothing(tries: tries + 1)
+        }
+    }
+
     func windowDidMiniaturize(_ notification: Notification) { syncDock() }
     func windowDidDeminiaturize(_ notification: Notification) { syncDock() }
 
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? StreamWindow else { return }
         open[window.source] = nil
+        closedHere.closed(window.source, listed: stillThere(window.source))
+        if requested == window.source {   // asked for and not here yet: nothing waits for it now
+            requested = nil
+            input.dropHeld()
+        }
         router.register(window.source, nil)
         if case .window(let id) = window.source { sideFeeds.set(id, nil) }
         defer { requestSideStreams(); syncDock(); keep() }
@@ -1013,9 +1049,15 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         // The next window of the other Mac's takes the stream, or nothing streams.
         if let next = NSApp.orderedWindows.compactMap({ $0 as? StreamWindow }).first(where: { $0 !== window && !$0.isMiniaturized }) {
             next.makeKeyAndOrderFront(nil)
-        } else if client.connected {
-            client.select(.none)
+        } else {
+            streamNothing()
         }
+    }
+
+    /// Whether the other Mac still has `source`: a window its list names, a display it has, its Desktop.
+    private func stillThere(_ source: StreamSource) -> Bool {
+        guard case .window(let id) = source else { return source == .desktop }
+        return DesktopWindow.display(of: id) != nil ? display(of: source) != nil : client.windows.contains { $0.id == id }
     }
 
     /// Moved to another of this Mac's displays: its rate (120 Hz or 60) and, full screen, its size

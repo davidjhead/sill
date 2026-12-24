@@ -202,6 +202,8 @@ final class DockProxies {
                 NSWorkspace.shared.openApplication(at: url, configuration: config) { running, error in
                     DispatchQueue.main.async {
                         if let error { print("dock: \(name)'s icon did not start: \(error.localizedDescription)"); return }
+                        // Its app's last window closed while it started: nothing would ever tell it to quit.
+                        guard self.last[app] != nil else { self.tell(app, ["quit": true]); running?.terminate(); return }
                         self.running[app] = running
                         self.post(app)
                         self.refreshMenu(app)
