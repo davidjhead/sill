@@ -38,7 +38,7 @@ final class Launcher: NSObject, NSWindowDelegate {
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.appearance = Self.appearance(LauncherTheme.named(UserDefaults.standard.string(forKey: LauncherTheme.key)))
-        window.contentMinSize = NSSize(width: 640, height: 530)   // the sidebar whole, with every settings row
+        window.contentMinSize = NSSize(width: 640, height: 540)   // the sidebar whole, with every settings row
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.delegate = self
