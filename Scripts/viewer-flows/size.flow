@@ -8,6 +8,10 @@ expect streamWindows.0.toolbar contains sill.size
 expect streamWindows.0.virtualDesktop == false
 expect streamWindows.0.sizeMenu contains Show
 expect streamWindows.0.sizeMenu contains Virtual Desktop (off)
+# Its switch is in the launcher's settings: off on this host, and only a paired device can change it.
+expect virtualDesktop.switch == off
+expect virtualDesktop.problem contains paired
+snap settings-virtualdesktop-off.png launcher
 tip size
 expect tip.title == Size
 expect tip.fits == true

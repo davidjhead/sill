@@ -185,6 +185,21 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(toggle("Prioritize Encoding Speed", s.prioritizeSpeed) { [weak self] in
             self?.client.changeSettings(HostSettingsChange(prioritizeSpeed: !s.prioritizeSpeed))
         })
+        // The Virtual Desktop's switches, as the launcher's settings have them.
+        let stops = app.windows.stops
+        if let on = stops.switchedOn {
+            let problem = stops.switchProblem
+            let item = toggle(VirtualDesktopWords.name, on) { stops.setSwitch(!on) }
+            item.isEnabled = problem == nil
+            item.toolTip = problem
+            menu.addItem(item)
+            if on, let apps = stops.opensApps {
+                let item = toggle(VirtualDesktopWords.appsRow, apps) { stops.setOpensApps(!apps) }
+                item.isEnabled = problem == nil
+                item.toolTip = problem ?? LauncherView.appsHelp
+                menu.addItem(item)
+            }
+        }
         // No Virtual Display item: the iPad's staging of the one streamed window. This viewer's windows
         // always live on Sill's desk, a display of their own each, whatever that setting says.
         if let direct = s.directWireless {

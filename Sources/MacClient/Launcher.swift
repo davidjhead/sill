@@ -38,7 +38,7 @@ final class Launcher: NSObject, NSWindowDelegate {
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.appearance = Self.appearance(LauncherTheme.named(UserDefaults.standard.string(forKey: LauncherTheme.key)))
-        window.contentMinSize = NSSize(width: 640, height: 440)
+        window.contentMinSize = NSSize(width: 640, height: 530)   // the sidebar whole, with every settings row
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.delegate = self
@@ -55,6 +55,9 @@ final class Launcher: NSObject, NSWindowDelegate {
     }
 
     func hide() { window?.close() }
+
+    /// The other Mac's Virtual Desktop, for the settings' switches.
+    fileprivate var stops: DesktopStops { app.windows.stops }
 
     /// The window's own appearance (its menus, title bar buttons, switches) as the theme's.
     static func appearance(_ theme: LauncherTheme) -> NSAppearance? {
@@ -123,6 +126,8 @@ final class Launcher: NSObject, NSWindowDelegate {
             applySettings: { [weak self] in self?.app.client.changeSettings($0) },
             setSendAudio: { [weak self] in self?.app.client.changeSettings(HostSettingsChange(sendAudio: $0)) },
             toggleMute: { [weak self] in self?.app.toggleMute() },
+            setVirtualDesktop: { [weak self] in self?.app.windows.stops.setSwitch($0) },
+            setVirtualDesktopApps: { [weak self] in self?.app.windows.stops.setOpensApps($0) },
             toggleCapture: { SystemKeyTap.shared.enabled.toggle() },
             toggleDesktopShape: { DesktopSizing.keepsShape.toggle() },
             disconnect: { [weak self] in self?.app.disconnect() },   // the window stays, on the welcome page
@@ -246,6 +251,9 @@ private struct LiveLauncher: View {
                                             maxFPS: client.settings.displayed?.maxFPS,
                                             captureScale: client.settings.displayed?.captureScale,
                                             sendAudio: client.settings.displayed?.sendAudio, muted: AudioPlayer.muted,
+                                            virtualDesktop: launcher.stops.switchedOn,
+                                            virtualDesktopProblem: launcher.stops.switchProblem,
+                                            virtualDesktopApps: launcher.stops.opensApps,
                                             captureOn: SystemKeyTap.shared.enabled,
                                             keepDesktopShape: DesktopSizing.keepsShape),
             locked: client.lockView ? nil : client.lockWhy,

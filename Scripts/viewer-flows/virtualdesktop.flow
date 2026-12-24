@@ -7,6 +7,9 @@ view keep on
 click 75 242
 wait stream 15
 wait desktopshape 15
+expect virtualDesktop.switch == on
+expect virtualDesktop.apps == on
+snap settings-virtualdesktop-on.png launcher
 expect streamWindows.0.virtualDesktop == false
 expect streamWindows.0.keptShape == true
 expect streamWindows.0.sizeMenu contains ✓ Built-in Retina Display

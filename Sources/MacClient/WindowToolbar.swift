@@ -292,9 +292,6 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
             virtual.isEnabled = why == nil
             menu.addItem(virtual)
             if let why { note(why) }
-            if stops.switchedOn == true, client.settings.host?.takesVirtualDesktop == true {
-                menu.addItem(ToolbarMenuItem("Turn Off \(VirtualDesktopWords.name) for Every Device") { stops.turnOff() })
-            }
         }
         guard let scaling = scaling?() else { return }
         menu.addItem(.sectionHeader(title: "Size"))

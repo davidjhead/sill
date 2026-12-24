@@ -55,13 +55,36 @@ final class DesktopStops {
     /// The host's list says the Desktop shows it.
     private var listed: Bool { client.hostDesktopVirtual != nil && client.hostDesktopVirtual == client.hostDesktopDisplay }
 
-    /// Why it cannot be shown now, in words for the menu; nil when it can.
+    /// Open Apps on the Virtual Desktop as the host has it: an app opened from here while the Desktop shows the Virtual
+    /// Desktop opens on it, not in a window of its own; nil: a host without it.
+    var opensApps: Bool? { client.settings.displayed?.virtualDesktopApps }
+
+    /// Why the switch cannot be changed from here, in words; nil when it can. On, it can always be turned off by a paired Mac.
+    var switchProblem: String? {
+        guard let on = switchedOn else { return "Needs Sill 0.7 or later on \(client.macName)" }
+        if client.settings.host?.takesVirtualDesktop != true { return VirtualDesktopWords.unpaired(mac: client.macName) }
+        if on { return nil }
+        if client.lockWhy != nil { return "Not while \(client.macName) is locked" }
+        guard let state = client.settings.host?.virtualDesktopState, !state.available else { return nil }
+        return state.note ?? "Not available on \(client.macName) now"
+    }
+
+    /// The settings' switch, for every device. On: shown in the Desktop window at once, as the host does for the device
+    /// that turned it on. Off: back to the main screen.
+    func setSwitch(_ on: Bool) {
+        guard switchProblem == nil, switchedOn != on else { return }
+        if on { show(.virtual) } else { turnOff() }
+    }
+
+    func setOpensApps(_ on: Bool) { client.changeSettings(HostSettingsChange(virtualDesktopApps: on)) }
+
+    /// Why it cannot be shown now, in words for the Size menu; nil when it can.
     var unavailable: String? {
         guard let on = switchedOn else { return "Needs Sill 0.7 or later on \(client.macName)" }
         if client.lockWhy != nil { return "Not while \(client.macName) is locked" }
         if on, client.hostDesktopVirtual != nil { return nil }
         if let note = client.settings.host?.virtualDesktopState?.note { return note }
-        if !on, client.settings.host?.takesVirtualDesktop != true { return VirtualDesktopWords.unpaired(mac: client.macName) }
+        if !on { return "Turn it on in the launcher’s settings" }
         return nil
     }
 
@@ -99,7 +122,7 @@ final class DesktopStops {
     }
 
     /// Off for every device: the host goes back to its main screen.
-    func turnOff() {
+    private func turnOff() {
         cancel()
         client.changeSettings(HostSettingsChange(virtualDesktop: false))
     }
