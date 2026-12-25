@@ -179,6 +179,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         // The display view decodes too, for the picture's geometry (input), but never shows: each
         // window's own layer is its picture, the main stream's while it is focused.
         input.display.isHidden = true
+        input.onGesture = { [weak self] gesture, fingers in self?.sendGesture(gesture, fingers: fingers) }
         input.onAppsShortcut = { [weak self] isRepeat in self?.toggleApps(isRepeat: isRepeat) ?? false }
         input.viewportAllowed = { [weak self] in
             guard let self, let window = self.input.window as? StreamWindow else { return false }
@@ -225,7 +226,8 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     // MARK: Windows kept across sessions
 
     /// A window open here, as remembered for the next session with this Mac: its ID (stable while
-    /// its app runs), and its app and title to find it again after the app relaunched.
+    /// its app runs), and its app and title to find it again after the app relaunched. The Desktop's has ID 0, which no
+    /// window has, and its Dock icon's name as its app; the other Mac keeps the stop it was on (DesktopDisplays.choiceGrace).
     private struct Kept: Codable { let id: UInt32; let app: String; let title: String }
     private var keptKey: String { "SillClient.openWindows." + client.macName }
     /// Off while windows close for the session's end, so the list survives it.
@@ -244,6 +246,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         #endif
         let ordered = NSApp.orderedWindows.compactMap { $0 as? StreamWindow }.map(\.source).filter { open[$0] != nil }.reversed()
         let kept = ordered.compactMap { source -> Kept? in
+            if source == .desktop { return Kept(id: 0, app: DockProxies.desktopApp, title: "") }
             guard case .window(let id) = source, let w = client.windows.first(where: { $0.id == id }) else { return nil }
             return Kept(id: id, app: w.bundleID, title: w.title)
         }
@@ -267,16 +270,17 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         guard let data = UserDefaults.standard.data(forKey: keptKey),
               let kept = try? JSONDecoder().decode([Kept].self, from: data), !kept.isEmpty else { return }
         var used = Set<UInt32>()
-        let found = kept.compactMap { k -> UInt32? in
+        let found = kept.compactMap { k -> StreamSource? in
+            if k.id == 0, k.app == DockProxies.desktopApp { return .desktop }
             let w = client.windows.first { $0.id == k.id && !used.contains($0.id) }
                 ?? client.windows.first { $0.bundleID == k.app && $0.title == k.title && !used.contains($0.id) }
             guard let w else { return nil }
             used.insert(w.id)
-            return w.id
+            return .window(w.id)
         }
         let inUse = chosen ? NSApp.orderedWindows.first { $0 is StreamWindow && $0.isVisible } : nil
-        for (i, id) in found.enumerated() where open[.window(id)] == nil {
-            open(.window(id), focus: !chosen && i == found.count - 1)
+        for (i, source) in found.enumerated() where open[source] == nil {
+            open(source, focus: !chosen && i == found.count - 1)
             reopened += 1
         }
         inUse?.orderFront(nil)   // opened unfocused, they came in front of it: it goes back on top
@@ -323,7 +327,8 @@ final class StreamWindows: NSObject, NSWindowDelegate {
             #endif
             return
         }
-        let window = StreamWindow(source: source, size: initialSize(source))
+        let size = initialSize(source)
+        let window = StreamWindow(source: source, size: size)
         window.delegate = self
         window.isDesktop = display(of: source) != nil || source == .desktop
         window.sizer = { [weak self, weak window] command in
@@ -336,8 +341,12 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         toolbar.onScale = { [weak self, weak window] scale in if let window { self?.setScale(scale, for: window) } }
         toolbar.stops = window.isDesktop ? stops : nil
         toolbar.onLauncher = { [weak self] in self?.onShowLauncher?() }
+        toolbar.onGesture = { [weak self] gesture, fingers in self?.sendGesture(gesture, fingers: fingers) }
         toolbar.appBar.onPick = { [weak self] app, own in self?.openFromBar(app, ownWindow: own) }
         window.toolbarController = toolbar
+        // The toolbar made the picture's area taller (28 points): at its size again, or the other Mac makes its window that
+        // much taller at every opening.
+        window.setContentSize(size)
         if case .window(let id) = source {
             window.container.over = { [weak self] info, at in self?.dragOver(info, at: at, window: id) ?? [] }
             window.container.exited = { [weak self] info in self?.live.exited(info) }
@@ -560,7 +569,10 @@ final class StreamWindows: NSObject, NSWindowDelegate {
     /// The Desktop went to the Virtual Desktop or back to a screen (`virtual`), or its stops changed.
     private func stopsChanged(virtual: Bool) {
         defer { updateToolbars(); openBarApp() }
-        if virtual, stops.onVirtual { closedHere.opened(.desktop) }   // turned on from the settings: it shows
+        if virtual, stops.onVirtual, stops.asked {   // turned on from the settings: it shows
+            closedHere.opened(.desktop)
+            closedHere.desktopAsked(now: ProcessInfo.processInfo.systemUptime)
+        }
         guard virtual, let window = open[.desktop] else { return }
         window.onVirtualDesktop = stops.onVirtual
         applyShape(window, adjust: true)   // resized freely on the Virtual Desktop, which follows; back at the screen's shape
@@ -762,6 +774,8 @@ final class StreamWindows: NSObject, NSWindowDelegate {
             windowLog("open app \(bundleID): on the Virtual Desktop")
             // One it cannot bring there (in full screen) it picks as before, and that window opens here.
             closedHere.launched(windows: appOf.filter { $0.value == bundleID }.map(\.key))
+            // It waits up to 30 s for the app's first window there (VirtualDesktopApps.Waits), before it picks one.
+            closedHere.launching(bundleID, until: ProcessInfo.processInfo.systemUptime + 35)
             client.launch(bundleID: bundleID)
             open(.desktop)
             return
@@ -770,6 +784,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         windowLog("open app \(bundleID): \(theirs.isEmpty ? "launching it" : "\(theirs.count) window(s) open there")")
         guard let front = theirs.first else {
             closedHere.launched(windows: appOf.filter { $0.value == bundleID }.map(\.key))
+            closedHere.launching(bundleID, until: .infinity)
             client.launch(bundleID: bundleID)
             return
         }
@@ -884,6 +899,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         windowLog(now ? "the other Mac is locked: the windows here stay" : "the other Mac is unlocked")
         if now {
             unlockSettling = false
+            closedHere.locked()
             forgetPick()
             input.dropHeld()
             return
@@ -910,7 +926,9 @@ final class StreamWindows: NSObject, NSWindowDelegate {
 
     private func activeChanged(_ active: StreamSource) {
         windowLog("host streams \(active) (requested \(String(describing: requested)), showing \(String(describing: showing)))")
-        let own = closedHere.came(active, wanted: active == requested && !unsettled, now: ProcessInfo.processInfo.systemUptime)
+        let now = ProcessInfo.processInfo.systemUptime
+        let own = closedHere.came(active, wanted: active == requested && !unsettled, now: now)
+        let expected = closedHere.expected(active, app: app(of: active), now: now)
         guard client.connected, active != .none else { return }
         if withheld {
             // The lock screen, or its placeholder: in the Desktop's window, without taking the front from
@@ -933,10 +951,12 @@ final class StreamWindows: NSObject, NSWindowDelegate {
             return
         }
         // Closed here while the other Mac was still on its way to it: it stays closed, and what is in use here streams.
-        // Or another device chose it: it stays closed too, and the stream is that device's until a window here is chosen
-        // (a click in it, `onBackgroundPress`); what is typed here meanwhile goes nowhere, never into that window.
-        if open[active] == nil, !closedHere.opens(active, locked: client.lockWhy != nil) {
-            windowLog("\(active) was closed here: not opened again\(own ? "" : ", another device streams it")")
+        // Or another device chose it (nothing done here asked for it): none opens here, closed before or never open, and the
+        // stream is that device's until a window here is chosen (a click in it, `onBackgroundPress`); what is typed here
+        // meanwhile goes nowhere, never into that window.
+        let locked = client.lockWhy != nil && isDesktop(active)
+        if open[active] == nil, !closedHere.opens(active, locked: client.lockWhy != nil) || !(own || expected || locked) {
+            windowLog(own ? "\(active) was closed here: not opened again" : "\(active) is another device's: not opened here")
             forgetPick()
             input.dropHeld()
             guard own else {
@@ -956,6 +976,20 @@ final class StreamWindows: NSObject, NSWindowDelegate {
         attach(to: active)
         requestSideStreams()
         openBarApp()
+    }
+
+    /// A gesture for the other Mac, from a menu or a swipe. Over an app's window the client asks for the Desktop first, where
+    /// what the gesture opens shows: its window opens here for it.
+    func sendGesture(_ gesture: TrackpadGestures.Gesture, fingers: Int) {
+        guard client.sendGesture(gesture, fingers: fingers), !isDesktop(client.active) else { return }
+        closedHere.opened(.desktop)
+        closedHere.desktopAsked(now: ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// The app a window of the other Mac's is of.
+    private func app(of source: StreamSource) -> String? {
+        guard case .window(let id) = source else { return nil }
+        return client.windows.first { $0.id == id }?.bundleID ?? appOf[id]
     }
 
     /// A window the host no longer lists has closed there (a moment's absence is the host's to wait
@@ -999,6 +1033,7 @@ final class StreamWindows: NSObject, NSWindowDelegate {
             if ids.contains(id) {
                 setTitle(window, title(source))
             } else if !unlockSettling {
+                if source == showing, let app = appOf[id] { closedHere.gone(app: app, now: ProcessInfo.processInfo.systemUptime) }
                 window.close()
             }
         }

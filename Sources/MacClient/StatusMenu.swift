@@ -218,7 +218,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             ("Next Space", .swipeLeft, 3), ("Show Desktop", .spread, 4), ("Show Apps", .pinch, 4),
         ]
         return gestures.map { title, gesture, fingers in
-            action(title) { [weak self] in _ = self?.client.sendGesture(gesture, fingers: fingers) }
+            action(title) { [weak self] in self?.app.windows.sendGesture(gesture, fingers: fingers) }
         }
     }
 

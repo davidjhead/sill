@@ -392,7 +392,7 @@ final class StreamInputView: NSView {
         } else {
             gesture = event.deltaY > 0 ? .swipeDown : (event.deltaY < 0 ? .swipeUp : nil)
         }
-        if let gesture { client.sendGesture(gesture, fingers: 3) }
+        if let gesture { onGesture?(gesture, 3) }
     }
 
     // MARK: Keys
@@ -400,6 +400,8 @@ final class StreamInputView: NSView {
     /// ⌃⌘A, and whether it is a held key's repeat: true when this window took it (the Virtual Desktop's Apps panel), false
     /// when it goes to the other Mac.
     var onAppsShortcut: ((_ isRepeat: Bool) -> Bool)?
+    /// A swipe for the other Mac (StreamWindows.sendGesture).
+    var onGesture: ((TrackpadGestures.Gesture, _ fingers: Int) -> Void)?
 
     @objc private func windowKeyChanged() {
         if window?.isKeyWindow == true { startKeys() } else { stopKeys() }

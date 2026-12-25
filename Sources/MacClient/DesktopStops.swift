@@ -25,6 +25,9 @@ final class DesktopStops {
     /// Called when `onVirtual` changed, or what the menu says (the stops, the switch).
     var onChange: ((_ virtualChanged: Bool) -> Void)?
 
+    /// Going to it was asked for from here, and it has not come yet.
+    var asked: Bool { turningOn || goal == .virtual }
+
     private var goal: Goal?
     private var stepsLeft = 0
     /// The stop shown as the last step went out: the next waits for another.

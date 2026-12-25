@@ -26,6 +26,13 @@ struct ClosedHere {
     private var nothingAsked: Double?
     /// Closed here while the other Mac was locked, or just unlocked.
     private var returning: Set<StreamSource> = []
+    /// An app launched from here whose first window the other Mac streams when it comes, and until when; the last one alone,
+    /// as there (`pendingLaunch`).
+    private var launch: (app: String, until: Double)?
+    /// The app whose streamed window went from the other Mac's list: a native tab changed there, and its stream follows.
+    private var replaced: (app: String, until: Double)?
+    /// The Virtual Desktop turned on from here, or a gesture sent over an app's window: the Desktop comes, until when.
+    private var desktopUntil = -Double.infinity
 
     /// Closed here while the other Mac still has it (`listed`): one that closed there is only gone.
     mutating func closed(_ source: StreamSource, listed: Bool) {
@@ -60,6 +67,26 @@ struct ClosedHere {
         let own = asked[source].map { now - $0 <= Self.late } ?? false || returning.contains(source)
         if wanted { asked.removeAll(); nothingAsked = nil } else { asked[source] = nil }
         return own
+    }
+
+    mutating func launching(_ app: String, until: Double) { launch = (app, until) }
+    /// The other Mac locked: it forgets the launch too.
+    mutating func locked() { launch = nil }
+    mutating func gone(app: String, now: Double) { replaced = (app, now + 5) }
+    mutating func desktopAsked(now: Double) { desktopUntil = now + Self.late }
+
+    /// Whether something done here, not a pick, has the other Mac stream `source` (`app`: a window's): an app launched, the
+    /// Virtual Desktop turned on, a gesture sent, the streamed window's tab changed there. Once each. Any other stream with no
+    /// window here is another device's, and opens none.
+    mutating func expected(_ source: StreamSource, app: String?, now: Double) -> Bool {
+        if case .desktop = source {
+            defer { desktopUntil = -Double.infinity }
+            return now <= desktopUntil
+        }
+        guard let app else { return false }
+        if let l = launch, l.app == app { launch = nil; return now <= l.until }
+        if let r = replaced, r.app == app { replaced = nil; return now <= r.until }
+        return false
     }
 
     /// "Stream nothing" was asked for, and the other Mac has not said that it does.

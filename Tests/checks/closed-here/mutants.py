@@ -25,6 +25,15 @@ MUTANTS = [
     ("the last nothing counts", "nothingAsked = nothingAsked ?? now", "nothingAsked = now"),
     ("nothing never answered", "            nothingAsked = nil\n", ""),
     ("a close in the lock forgotten", "{ returning.insert(source) }", "{ _ = source }"),
+    ("a launch counted twice", "{ launch = nil; return now <= l.until }", "{ return now <= l.until }"),
+    ("a launch never late", "return now <= l.until", "return true"),
+    ("any app is the launched one", "l.app == app {", "!l.app.isEmpty {"),
+    ("the lock keeps the launch", "mutating func locked() { launch = nil }", "mutating func locked() { }"),
+    ("a tab followed twice", "{ replaced = nil; return now <= r.until }", "{ return now <= r.until }"),
+    ("a tab followed late", "return now <= r.until", "return true"),
+    ("any app follows a tab", "r.app == app {", "!r.app.isEmpty {"),
+    ("the Desktop expected twice", "defer { desktopUntil = -Double.infinity }", ""),
+    ("the Desktop always expected", "return now <= desktopUntil", "return true"),
     ("the unlock never over", "{ returning.removeAll() }", "{ }"),
 ]
 caught = 0

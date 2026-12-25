@@ -31,6 +31,8 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
     private let desktop: Bool
     var onRefresh: (() -> Void)?
     var onLauncher: (() -> Void)?
+    /// A gesture chosen in its menu (StreamWindows.sendGesture).
+    var onGesture: ((TrackpadGestures.Gesture, _ fingers: Int) -> Void)?
     /// This window's size and what it can have (StreamWindows.scaling), nil on a screen's Desktop; and one chosen.
     var scaling: (() -> StreamScaling?)?
     var onScale: ((Double) -> Void)?
@@ -362,7 +364,7 @@ final class WindowToolbar: NSObject, NSToolbarDelegate, NSMenuDelegate {
                 ("Next Space", .swipeLeft, 3), ("Show Desktop", .spread, 4), ("Show Apps", .pinch, 4),
             ]
             for (title, gesture, fingers) in gestures {
-                menu.addItem(ToolbarMenuItem(title) { [client] in _ = client.sendGesture(gesture, fingers: fingers) })
+                menu.addItem(ToolbarMenuItem(title) { [weak self] in self?.onGesture?(gesture, fingers) })
             }
             return
         }
