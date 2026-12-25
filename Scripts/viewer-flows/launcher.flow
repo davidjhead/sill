@@ -14,7 +14,7 @@ expect launcher.appOrder == name
 click 244 34
 expect launcher.sidebarHidden == true
 snap launcher-sidebar-hidden.png
-click 440 34
+click 408 34
 expect launcher.sidebarHidden == false
 key ctrl-cmd-s
 expect launcher.sidebarHidden == true

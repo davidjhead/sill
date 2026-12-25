@@ -61,10 +61,24 @@ check(vp(1000, 900, nil, fps: 120, app: false).fps == 120, "a Desktop's rate as 
 let huge = vp(12000, 2000, 1)
 check(huge.scale == 0.25 && ViewportBounds.refusal(huge) == nil, "a panel past 4 × the longest: scale 0.25, still taken: \(huge)")
 
-// A text scale other than 1 is shrunk by the same factor.
-let half = vp(2000, 1000, 0.5)
-let (hw, _) = window(half)
-check(abs(hw - 4000) <= 3 && max(half.width, half.height) <= ViewportCap.longest, "a scale of 0.5: the window as before (\(hw)), the panel held")
+// A text scale other than 1 (StreamScale) is shrunk by the same factor.
+let larger = vp(2000, 1000, 1.25)
+check(abs(window(larger).0 - 1600) <= 2 && envelope(larger) <= 2201, "125%: the window a fifth smaller there, got \(window(larger)), the panel held")
+let room = vp(1200, 800, 0.75)
+check(abs(window(room).0 - 1600) <= 2 && abs(window(room).1 - 1067) <= 2, "75%: a third more room, got \(window(room))")
+
+// Under 100% the window there is larger than here: never past the display it is staged on.
+for (w, h, s) in [(2000.0, 1000.0, 0.5), (1600, 1000, 0.5), (1100, 700, 0.5), (900, 2000, 0.75), (2100, 1300, 0.75)] {
+    let v = vp(w, h, s), (ww, wh) = window(v)
+    check(max(ww, wh) <= 2202, "\(w)×\(h) at \(s): fits a 2200-point display, got \(ww)×\(wh)")
+    check(max(ww, wh) >= max(w, h), "\(w)×\(h) at \(s): never smaller than at 100%, got \(ww)×\(wh)")
+    check(abs(ww / wh - w / h) < 0.01, "\(w)×\(h) at \(s): the window's shape, got \(ww)×\(wh)")
+}
+check(abs(window(vp(1100, 700, 0.5)).0 - 2200) <= 2, "1100 points at 50%: all of it, got \(window(vp(1100, 700, 0.5)))")
+check(ViewportCap.held(0.75, width: 1000, height: 800) == 0.75 && ViewportCap.held(1.5, width: 3000, height: 800) == 1.5, "a scale that fits, and any over 100%, as asked")
+check(ViewportCap.held(0.5, width: 1650, height: 800) == 0.75, "1650 points: 75% at the least, got \(ViewportCap.held(0.5, width: 1650, height: 800))")
+check(ViewportCap.held(0.5, width: 3000, height: 800) == 1, "longer than the display: 100%, not less, not more")
+check(vp(2000, 1000, 0.5, app: false).scale == 0.5, "a Desktop's scale is not held")
 
 print("viewport-cap: \(checks) checks, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

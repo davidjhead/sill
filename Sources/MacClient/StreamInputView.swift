@@ -56,6 +56,8 @@ final class StreamInputView: NSView {
     var textScale: Double?
     /// Whether this view shows an app's window, not a Desktop: its panel is held (ViewportCap). Set with `textScale`.
     var appWindow = false
+    /// The Virtual Desktop's scale while this view shows it (StreamScale); nil on a screen's Desktop and an app window.
+    var desktopScale: Double?
     /// Whether a viewport may go now: only from the window the host streams (StreamWindows), since
     /// the host fits the window it streams to the last viewport it was sent.
     var viewportAllowed: () -> Bool = { true }
@@ -183,9 +185,16 @@ final class StreamInputView: NSView {
     func sendViewportNow() {
         viewportWork?.cancel()
         guard client.connected, bounds.width > 0, bounds.height > 0 else { return }
+        let fps = StreamClient.wantedFPS(remote: client.awayCapsFrameRate)
+        if let desktopScale, !appWindow {
+            // The host makes the Virtual Desktop this size, at this rate: held as an app window's display is (ViewportCap).
+            let panel = StreamScale.desktopPanel(width: Double(bounds.width), height: Double(bounds.height), scale: desktopScale)
+            client.sendViewport(Viewport(width: panel.width, height: panel.height, scale: nil, fps: min(fps, ViewportCap.appWindowFPS)))
+            return
+        }
         // An app window's panel held so the display the other Mac stages it on stays makeable (ViewportCap).
         client.sendViewport(ViewportCap.viewport(width: Double(bounds.width), height: Double(bounds.height), scale: textScale,
-                                                 fps: StreamClient.wantedFPS(remote: client.awayCapsFrameRate), appWindow: appWindow))
+                                                 fps: fps, appWindow: appWindow))
     }
 
     // MARK: Holding input through a switch
@@ -193,34 +202,27 @@ final class StreamInputView: NSView {
     /// Whether the host is still switching to this view's window (StreamWindows): input made now
     /// would land in the window it streamed before, the other app's, so it waits.
     var holding: () -> Bool = { false }
-    private var held: [InputEvent] = []
-    private var heldSince: Double?
+    private var held = HeldInput()
 
-    /// Every input this view makes: sent, or held while the host switches (at most 2 s, then dropped
-    /// rather than typed into the wrong app). Pointer moves held collapse to the latest.
+    /// Every input this view makes: sent, or held while the host switches (HeldInput: at most 2 s, then
+    /// dropped rather than typed into the wrong app).
     private func emit(_ event: InputEvent) {
         guard !LocalHostInput.current else { return }   // this Mac's own host posted it: never back out
-        guard holding() else { client.sendInput(event); return }
-        let now = ProcessInfo.processInfo.systemUptime
-        if let since = heldSince, now - since > 2 { held.removeAll(); heldSince = nil }
-        if heldSince == nil { heldSince = now }
-        if case .pointer(.move, _, _) = event, case .pointer(.move, _, _)? = held.last { held.removeLast() }
-        if held.count < 500 { held.append(event) }
+        sendOrHold(event)
     }
 
-    /// What waited for a switch that never came: dropped.
-    func dropHeld() {
-        held.removeAll()
-        heldSince = nil
+    private func sendOrHold(_ event: InputEvent) {
+        if let now = held.take(event, holding: holding(), now: ProcessInfo.processInfo.systemUptime) { client.sendInput(now) }
     }
+
+    /// What waited for a window that will not stream now: dropped.
+    func dropHeld() { held.drop() }
+
+    /// The host was asked for this view's window again: what waits goes on waiting.
+    func renewHeld() { held.renew(now: ProcessInfo.processInfo.systemUptime) }
 
     /// The host has switched to this view's window: what waited goes, in order.
-    func flushHeld() {
-        let events = held
-        held.removeAll()
-        heldSince = nil
-        events.forEach { client.sendInput($0) }
-    }
+    func flushHeld() { held.flush().forEach { client.sendInput($0) } }
 
     // MARK: The cursor
 
@@ -390,10 +392,16 @@ final class StreamInputView: NSView {
         } else {
             gesture = event.deltaY > 0 ? .swipeDown : (event.deltaY < 0 ? .swipeUp : nil)
         }
-        if let gesture { client.sendGesture(gesture, fingers: 3) }
+        if let gesture { onGesture?(gesture, 3) }
     }
 
     // MARK: Keys
+
+    /// ⌃⌘A, and whether it is a held key's repeat: true when this window took it (the Virtual Desktop's Apps panel), false
+    /// when it goes to the other Mac.
+    var onAppsShortcut: ((_ isRepeat: Bool) -> Bool)?
+    /// A swipe for the other Mac (StreamWindows.sendGesture).
+    var onGesture: ((TrackpadGestures.Gesture, _ fingers: Int) -> Void)?
 
     @objc private func windowKeyChanged() {
         if window?.isKeyWindow == true { startKeys() } else { stopKeys() }
@@ -423,6 +431,7 @@ final class StreamInputView: NSView {
                 self.window?.makeFirstResponder(nil)
                 return nil
             }
+            if AppsShortcut.matches(event), self.onAppsShortcut?(event.isARepeat) == true { return nil }
             self.forward(event.type, keyCode: event.keyCode, flags: event.modifierFlags, isRepeat: event.type == .keyDown && event.isARepeat)
             return nil
         }
@@ -472,14 +481,15 @@ final class StreamInputView: NSView {
     }
 
     /// Every key and button this view has down goes up: the keyboard went elsewhere, or the session ended.
+    /// The up of a press still held for a switch waits behind it (HeldInput).
     func letGo() {
         for usage in keysDown.sorted() {   // keys first, then the modifiers (0xE0 up) they were typed with
-            client.sendInput(.key(hidUsage: usage, down: false, modifiers: 0))
+            sendOrHold(.key(hidUsage: usage, down: false, modifiers: 0))
         }
         keysDown.removeAll()
-        if leftDown { leftDown = false; client.sendInput(.pointer(.leftUp, x: 0.5, y: 0.5)) }
-        if rightDown { rightDown = false; client.sendInput(.pointer(.rightUp, x: 0.5, y: 0.5)) }
-        if middleDown { middleDown = false; client.sendInput(.pointer(.middleUp, x: 0.5, y: 0.5)) }
+        if leftDown { leftDown = false; sendOrHold(.pointer(.leftUp, x: 0.5, y: 0.5)) }
+        if rightDown { rightDown = false; sendOrHold(.pointer(.rightUp, x: 0.5, y: 0.5)) }
+        if middleDown { middleDown = false; sendOrHold(.pointer(.middleUp, x: 0.5, y: 0.5)) }
     }
 
     deinit {

@@ -12,6 +12,11 @@
 # with every build. Notarizing uses the notarytool profile SILL_NOTARY_PROFILE (sill-notary). The icon
 # is design/ViewerIcon.svg, compiled as Scripts/make-app.sh compiles Sill's (Quick Look's render as the
 # one layer of an Icon Composer document, then actool), cached in .build/viewer-icon.
+# A release build carries no path of the Mac it was made on: the linker's debug map names every object
+# file by its full path, home folder and user name included, so it is stripped before signing, and the
+# script stops if this repository's folder or the home folder is still named anywhere in the app. The
+# binaries in .build/release keep their debug map, with the same UUIDs, to read a crash report with.
+# A copy to publish is signed ad hoc, SILL_SIGN_IDENTITY=-, so it names no personal certificate either.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 config=release; open_after=0; notarize=0
@@ -50,6 +55,9 @@ cat > "$helper/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
+if [ "$config" = release ]; then
+    strip -S "$app/Contents/MacOS/SillClient" "$helper/Contents/MacOS/SillDockProxy"
+fi
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git rev-list --count HEAD 2>/dev/null || echo 1)" "$app/Contents/Info.plist"
 # The commit it was built from (About shows it), "+changes" when the tree had uncommitted edits.
 commit=$(git rev-parse --short=7 HEAD 2>/dev/null || echo unknown)
@@ -77,6 +85,14 @@ JSON
     fi
 fi
 cp "$icon_out"/compiled/* "$app/Contents/Resources/" 2>/dev/null || true
+if [ "$config" = release ]; then
+    leaks="$(LC_ALL=C grep -rlaF -e "$PWD" -e "$(pwd -P)" -e "${HOME%/}/" "$app" || true)"
+    if [ -n "$leaks" ]; then
+        echo "error: these files name a folder of this Mac; not signing the app:" >&2
+        echo "$leaks" >&2
+        exit 1
+    fi
+fi
 ids="$(security find-identity -v -p codesigning 2>/dev/null || true)"
 identity="${SILL_SIGN_IDENTITY:-$(echo "$ids" | awk '/"Developer ID Application: / { print $2; exit }')}"
 [ -n "$identity" ] || identity="$(echo "$ids" | awk '/"Apple Development: / { print $2; exit }')"

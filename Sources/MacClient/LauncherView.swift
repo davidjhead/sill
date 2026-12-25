@@ -20,6 +20,12 @@ struct LauncherPage: Equatable {
         var sendAudio: Bool?
         /// Mute on This Mac: this Mac's own, never sent.
         var muted = false
+        /// The other Mac's Virtual Desktop, for every device: nil for a Mac without one (before Sill 0.7).
+        var virtualDesktop: Bool?
+        /// Why it cannot be changed from here (DesktopStops.switchProblem); nil when it can.
+        var virtualDesktopProblem: String?
+        /// Open Apps on the Virtual Desktop, for every device.
+        var virtualDesktopApps: Bool?
         var captureOn = false
         /// Keep the Desktop's Shape (DesktopSizing): this Mac's own, never sent.
         var keepDesktopShape = true
@@ -62,6 +68,8 @@ struct LauncherActions {
     var applySettings: (HostSettingsChange) -> Void = { _ in }
     var setSendAudio: (Bool) -> Void = { _ in }
     var toggleMute: () -> Void = {}
+    var setVirtualDesktop: (Bool) -> Void = { _ in }
+    var setVirtualDesktopApps: (Bool) -> Void = { _ in }
     var toggleCapture: () -> Void = {}
     var toggleDesktopShape: () -> Void = {}
     var disconnect: () -> Void = {}
@@ -282,6 +290,25 @@ struct LauncherView: View, Equatable {
                 .help(s.sendAudio == true ? "Silence \(page.macName)’s sound here alone; it keeps sending"
                                           : "Turn on Send Audio to hear \(page.macName) here; then this mutes it on this Mac alone")
             }
+            // The Virtual Desktop and, while it is on, whether apps open on it (David, 2026-12-25: "as a toggle with the rest
+            // of the settings"): the other Mac's, for every device. Going to it is the Desktop window's Size menu.
+            if let on = s.virtualDesktop {
+                settingRow("Virtual Desktop") {
+                    Toggle("", isOn: Binding(get: { on }, set: { actions.setVirtualDesktop($0) }))
+                }
+                .disabled(s.virtualDesktopProblem != nil)
+                .opacity(s.virtualDesktopProblem == nil ? 1 : 0.5)
+                .help(s.virtualDesktopProblem ?? "A desktop of its own on \(page.macName) that takes the size of its window here, for every device")
+                if on, let apps = s.virtualDesktopApps {
+                    settingRow("Open apps on it") {
+                        Toggle("", isOn: Binding(get: { apps }, set: { actions.setVirtualDesktopApps($0) }))
+                    }
+                    .disabled(s.virtualDesktopProblem != nil)
+                    .opacity(s.virtualDesktopProblem == nil ? 1 : 0.5)
+                    .help(s.virtualDesktopProblem ?? Self.appsHelp)
+                    .accessibilityLabel("Open apps on the Virtual Desktop")
+                }
+            }
             settingRow("Capture shortcuts") { Toggle("", isOn: Binding(get: { s.captureOn }, set: { _ in actions.toggleCapture() })) }
                 .help("⌘Tab, ⌘Space and the other shortcuts go to the other Mac while its window has the keyboard")
             settingRow("Keep Desktop shape") {
@@ -309,6 +336,19 @@ struct LauncherView: View, Equatable {
         .font(.system(size: 12))
         .padding(.horizontal, 6).frame(height: 26)
         .contentShape(Rectangle())
+    }
+
+    static let appsHelp = "While the Desktop shows the Virtual Desktop, an app you open from here opens on it. Off: in windows of its own here"
+
+    /// The Virtual Desktop's switches, the hidden sidebar's menu.
+    @ViewBuilder private func virtualDesktopItems(_ on: Bool) -> some View {
+        let s = page.settings
+        Button { actions.setVirtualDesktop(!on) } label: { checked(on, "Virtual Desktop") }
+            .disabled(s.virtualDesktopProblem != nil)
+        if on, let apps = s.virtualDesktopApps {
+            Button { actions.setVirtualDesktopApps(!apps) } label: { checked(apps, "Open Apps on the Virtual Desktop") }
+                .disabled(s.virtualDesktopProblem != nil)
+        }
     }
 
     /// Send Audio and Mute on This Mac, the hidden sidebar's sound menu.
@@ -493,6 +533,11 @@ struct LauncherView: View, Equatable {
                 .disabled(s.sendAudio == nil)
                 .help(s.sendAudio == nil ? "Update Sill on \(page.macName) to hear its sound here"
                       : s.sendAudio == false ? "Send Audio is off" : s.muted ? "Muted on this Mac" : "Sound on")
+            if let on = s.virtualDesktop {
+                Menu { virtualDesktopItems(on) } label: { capsuleIcon("rectangle.dashed", on: on) }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .help(s.virtualDesktopProblem.map { "Virtual Desktop: \($0)" } ?? "Virtual Desktop: \(on ? "on" : "off")")
+            }
             Menu { themeItems } label: { capsuleIcon("paintpalette", on: false) }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .help("Theme: \(theme.name)")

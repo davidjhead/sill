@@ -1,0 +1,49 @@
+# The Virtual Desktop in the Desktop window (DesktopStops, StreamScale): a host with two screens and its Virtual Desktop, a
+# third stop (said, never made). The Size menu goes to it past the second screen, the window then resizes freely and the
+# viewport asks for the window's own size ÷ the scale; back on a screen, the sizes go and the shape is kept again.
+start-flags --virtual
+wait apps 30
+view keep on
+click 75 242
+wait stream 15
+wait desktopshape 15
+expect virtualDesktop.switch == on
+expect virtualDesktop.apps == on
+snap settings-virtualdesktop-on.png launcher
+expect streamWindows.0.virtualDesktop == false
+expect streamWindows.0.keptShape == true
+expect streamWindows.0.sizeMenu contains ✓ Built-in Retina Display
+expect streamWindows.0.sizeMenu contains Virtual Desktop
+expect streamWindows.0.sizeMenu !contains ✓ 100%
+size Virtual Desktop
+wait virtualdesktop 15
+expect streamWindows.0.virtualDesktop == true
+expect streamWindows.0.sizeMenu contains ✓ Virtual Desktop
+expect streamWindows.0.sizeMenu contains ✓ 100%
+view size 1000 800
+expect streamWindows.0.content == 1000x800
+expect viewport == 1000x800 at 0.0
+# The picture that comes at that size never resizes the window.
+wait stream 5
+expect streamWindows.0.content == 1000x800
+size 75%
+expect streamWindows.0.sizeMenu contains ✓ 75%
+expect viewport == 1333x1067 at 0.0
+expect streamWindows.0.content == 1000x800
+# Larger than 100% would need a side under 800 points.
+expect streamWindows.0.sizeMenu contains 125% (off)
+size DELL U2723QE
+wait screen 15
+expect streamWindows.0.virtualDesktop == false
+expect streamWindows.0.sizeMenu contains ✓ DELL U2723QE
+expect streamWindows.0.sizeMenu !contains ✓ 75%
+expect streamWindows.0.keptShape == true
+# The size is kept for the next time.
+size Virtual Desktop
+wait virtualdesktop 15
+# The window came back in the screen's shape, 1000 × 563, too flat for 75% (a side under 800 points): chosen, but greyed.
+expect streamWindows.0.sizeMenu contains ✓ 75% (off)
+view size 1000 800
+expect streamWindows.0.sizeMenu contains ✓ 75%
+expect viewport == 1333x1067 at 0.0
+snap virtualdesktop.png all
